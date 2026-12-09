@@ -66,16 +66,17 @@ class NobitexMarketDataTests(unittest.TestCase):
             "/market/udf/history": {
                 "s": "ok",
                 "t": [NOW - 3600, NOW - 1800],
-                "o": ["200000", "210000"],
-                "h": ["220000", "230000"],
-                "l": ["190000", "205000"],
-                "c": ["210000", "220000"],
+                "o": ["20000", "21000"],
+                "h": ["22000", "23000"],
+                "l": ["19000", "20500"],
+                "c": ["21000", "22000"],
                 "v": ["3.5", "4.5"],
             }
         })
         candles = client.get_candles("btcirt", "30", count=2)
         self.assertEqual(len(candles), 2)
         self.assertEqual(candles[0].open_toman, Decimal("20000"))
+        self.assertEqual(candles[1].close_toman, Decimal("22000"))
         self.assertEqual(candles[1].volume, Decimal("4.5"))
         self.assertTrue(all(candle.is_closed for candle in candles))
 
