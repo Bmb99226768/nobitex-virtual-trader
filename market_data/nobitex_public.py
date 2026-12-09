@@ -218,10 +218,11 @@ class NobitexPublicMarketData:
             if not isinstance(timestamp_raw, int) or isinstance(timestamp_raw, bool) or timestamp_raw <= previous_timestamp:
                 raise MarketDataError("Candle timestamps must be strictly increasing integers")
             previous_timestamp = timestamp_raw
-            opening = _positive(open_raw, "candle.open") / RIALS_PER_TOMAN
-            high = _positive(high_raw, "candle.high") / RIALS_PER_TOMAN
-            low = _positive(low_raw, "candle.low") / RIALS_PER_TOMAN
-            close = _positive(close_raw, "candle.close") / RIALS_PER_TOMAN
+            # Nobitex UDF OHLC prices are already in Toman (unlike stats/orderbook Rials).
+            opening = _positive(open_raw, "candle.open")
+            high = _positive(high_raw, "candle.high")
+            low = _positive(low_raw, "candle.low")
+            close = _positive(close_raw, "candle.close")
             volume = _decimal(volume_raw, "candle.volume")
             if volume < 0 or low > min(opening, close) or high < max(opening, close) or low > high:
                 raise MarketDataError(f"Invalid OHLCV values at candle index {index}")
