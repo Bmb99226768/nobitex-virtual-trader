@@ -6,7 +6,6 @@ wallet, authentication, or order-placement endpoints exist in this module.
 from __future__ import annotations
 
 import json
-import math
 import time
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -207,7 +206,11 @@ class NobitexPublicMarketData:
             raise MarketDataError("Candle response exceeds requested count")
 
         now = int(self._clock())
-        interval_seconds = None if resolution in {"D", "1D", "2D", "3D"} else int(resolution) * 60
+        interval_seconds = (
+            {"D": 86_400, "1D": 86_400, "2D": 172_800, "3D": 259_200}.get(resolution)
+            if resolution in {"D", "1D", "2D", "3D"}
+            else int(resolution) * 60
+        )
         candles: list[Candle] = []
         previous_timestamp = -1
         for index, values in enumerate(zip(*arrays)):
@@ -222,7 +225,7 @@ class NobitexPublicMarketData:
             volume = _decimal(volume_raw, "candle.volume")
             if volume < 0 or low > min(opening, close) or high < max(opening, close) or low > high:
                 raise MarketDataError(f"Invalid OHLCV values at candle index {index}")
-            closed = True if interval_seconds is None else timestamp_raw + interval_seconds <= now
+            closed = timestamp_raw + interval_seconds <= now
             candles.append(Candle(timestamp_raw, opening, high, low, close, volume, closed))
         return tuple(candles)
 
