@@ -5,8 +5,13 @@ No credentials, account endpoints, wallet access, or order placement are used.
 from __future__ import annotations
 
 import json
+import sys
+from pathlib import Path
 from datetime import datetime, timezone
 from decimal import Decimal
+
+# When executed as a file, Python puts scripts/ (not the repository root) on sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from market_data.nobitex_public import NobitexPublicMarketData
 
