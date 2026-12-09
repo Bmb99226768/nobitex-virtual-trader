@@ -57,8 +57,8 @@ class NobitexMarketDataTests(unittest.TestCase):
         })
         markets = client.get_toman_markets()
         self.assertEqual(len(markets), 1)
-        self.assertEqual(markets[0].symbol, "BTCIRT")
-        self.assertEqual(markets[0].price_toman, Decimal("25000000"))
+        self.assertEqual(markets[0].symbol, "DOGEIRT")
+        self.assertEqual(markets[0].price_toman, Decimal("250000"))
         self.assertEqual(markets[0].volume_quote_toman, Decimal("30000000"))
 
     def test_candles_validate_and_convert_prices(self):
