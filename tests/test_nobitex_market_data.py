@@ -35,8 +35,8 @@ class NobitexMarketDataTests(unittest.TestCase):
             "/market/stats": {
                 "status": "ok",
                 "stats": {
-                    "btc-rls": {
-                        "latest": "250000000", "dayChange": "2.5",
+                    "doge-rls": {
+                        "latest": "2500000", "dayChange": "2.5",
                         "volumeSrc": "1.2", "volumeDst": "300000000",
                         "isClosed": False,
                     },
