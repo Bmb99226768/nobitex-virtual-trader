@@ -26,11 +26,15 @@ class Default(WorkerEntrypoint):
         if request.method != "GET":
             return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
 
-        path = request.url.split("?", 1)[0].rstrip("/")
-        if path not in {"", "/"} and not path.endswith("/smoke"):
+        # request.url is absolute (scheme + host + path), not a bare path.
+        url_without_query = request.url.split("?", 1)[0]
+        url_tail = url_without_query.split("://", 1)[-1]
+        path_tail = url_tail.partition("/")[2]
+        path = ("/" + path_tail).rstrip("/") or "/"
+        if path not in {"/", "/smoke"}:
             return _json_response({"ok": False, "error": "not_found"}, 404)
 
-        if not path.endswith("/smoke"):
+        if path != "/smoke":
             return _json_response({
                 "ok": True,
                 "service": "nobitex-virtual-trader-smoke-test",
