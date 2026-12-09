@@ -10,9 +10,7 @@ import time
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Mapping
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 
 API_BASE_URL = "https://apiv2.nobitex.ir"
@@ -95,6 +93,11 @@ def _is_closed(value: Any) -> bool:
 
 
 def _default_transport(url: str, params: Mapping[str, str], timeout: float) -> Mapping[str, Any]:
+    # Keep blocking urllib imports lazy so Cloudflare Workers can import the
+    # shared parser without loading the synchronous network transport.
+    from urllib.error import HTTPError, URLError
+    from urllib.request import Request, urlopen
+
     query = urlencode(params)
     request = Request(
         f"{url}?{query}" if query else url,
