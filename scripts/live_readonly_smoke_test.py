@@ -45,6 +45,15 @@ def main() -> None:
         }
 
     book = client.get_order_book(market.symbol)
+    # Cross-check UDF candles against the independently sourced stats and order book.
+    candle_close = client.get_candles(market.symbol, "5", count=1)[-1].close_toman
+    midpoint = (book.bids[0].price_toman + book.asks[0].price_toman) / Decimal("2")
+    stats_gap = abs(candle_close - market.price_toman) / market.price_toman * Decimal("100")
+    book_gap = abs(candle_close - midpoint) / midpoint * Decimal("100")
+    if stats_gap > Decimal("5") or book_gap > Decimal("5"):
+        raise RuntimeError(
+            f"UDF unit/price cross-check failed: stats_gap={stats_gap}% book_gap={book_gap}%"
+        )
     now_ms = int(client._clock() * 1000)
     result = {
         "status": "ok",
@@ -54,6 +63,13 @@ def main() -> None:
         "sample_price_toman": plain(market.price_toman),
         "sample_day_change_percent": plain(market.day_change_percent),
         "candles": candle_summary,
+        "price_cross_check": {
+            "udf_close_toman": plain(candle_close),
+            "market_stats_price_toman": plain(market.price_toman),
+            "orderbook_midpoint_toman": plain(midpoint),
+            "stats_difference_percent": plain(stats_gap),
+            "orderbook_difference_percent": plain(book_gap),
+        },
         "order_book": {
             "age_ms": now_ms - book.last_update_ms,
             "best_bid_toman": plain(book.bids[0].price_toman),
