@@ -8,6 +8,8 @@ from market_data.cloudflare_worker import CloudflareNobitexPublicMarketData
 from market_data.nobitex_public import MarketDataError
 from workers import Response, WorkerEntrypoint
 
+from worker_utils import request_path
+
 
 def _json_response(payload: dict, status: int = 200) -> Response:
     return Response(
@@ -26,11 +28,8 @@ class Default(WorkerEntrypoint):
         if request.method != "GET":
             return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
 
-        # request.url is absolute (scheme + host + path), not a bare path.
-        url_without_query = request.url.split("?", 1)[0]
-        url_tail = url_without_query.split("://", 1)[-1]
-        path_tail = url_tail.partition("/")[2]
-        path = ("/" + path_tail).rstrip("/") or "/"
+        # Workers Request.url is absolute (scheme + host + path).
+        path = request_path(request.url)
         if path not in {"/", "/smoke"}:
             return _json_response({"ok": False, "error": "not_found"}, 404)
 
