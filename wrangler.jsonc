@@ -1,0 +1,7 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "nobitex-virtual-trader-smoke",
+  "main": "worker.py",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["python_workers"]
+}
