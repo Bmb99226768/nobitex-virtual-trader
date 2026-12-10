@@ -12,9 +12,9 @@ Independent, paper-only trading research system for Nobitex Spot RLS markets.
 
 ## Current development status
 
-The project now contains the ported multi-timeframe analysis engine, 24–96h wave measurements, stateful early-wave alert classification, candidate scoring, order-book-based market paper fills, position supervision, Persian reporting, a Bale sender adapter and a D1 schema migration.
+The project now contains the ported multi-timeframe analysis engine, early-wave and explosive-momentum detection, order-book-based paper execution, position supervision, Persian reporting, a Bale sender adapter, and a transactional D1 repository adapter with migration tests.
 
-This does **not** mean the production system is complete. D1 persistence is not yet wired into the Worker, scheduled market scanning and limit-order lifecycle remain unfinished, and Cloudflare deployment/Cron/Bale delivery have not been verified. See [implementation status](docs/implementation-status.md) for the exact implemented and outstanding items.
+This does **not** mean the production system is complete. The D1 adapter is implemented and tested against SQLite semantics but is not yet bound to a live Cloudflare D1 database. Scheduled market scanning, full cycle orchestration, limit-order lifecycle, and Cloudflare deployment/Cron/Bale delivery remain unfinished. See [implementation status](docs/implementation-status.md) and [D1 persistence setup](docs/d1-persistence.md).
 
 ## Agreed baseline
 
