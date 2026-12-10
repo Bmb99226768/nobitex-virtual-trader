@@ -81,6 +81,23 @@ class ScanCycleTests(unittest.TestCase):
         self.assertEqual(result["wave_states"]["CCCIRT"]["seen_at"], 456)
         self.assertEqual(result["last_scanned_symbol"], "CCCIRT")
 
+    def test_failed_last_market_does_not_advance_cursor_past_it(self):
+        client = FakeClient()
+        original = client.get_candles
+
+        def flaky(symbol, resolution, count):
+            if symbol == "CCCIRT":
+                raise RuntimeError("temporary API failure")
+            return original(symbol, resolution, count)
+
+        client.get_candles = flaky
+        result = run_scan_cycle(
+            client, batch_size=3, now=789, request_delay_seconds=0,
+            analysis_fn=fake_analysis, wave_classifier=fake_wave,
+        )
+        self.assertEqual(result["scanned_market_count"], 2)
+        self.assertEqual(result["last_scanned_symbol"], "BBBIRT")
+
     def test_rejects_invalid_batch_and_delay(self):
         client = FakeClient()
         with self.assertRaises(ValueError):
