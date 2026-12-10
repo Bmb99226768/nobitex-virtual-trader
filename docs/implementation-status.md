@@ -4,6 +4,8 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Implemented on `feature/analysis-engine-port`
 
+- Historical research replay harness: `research/backtest.py` evaluates signals on each closed candle and fills only at the next candle open; fee and slippage assumptions are mandatory inputs. It reports net PnL, win rate, profit factor, expectancy, close-based drawdown and fees. It is an infrastructure layer only; it is not yet wired to production strategy signals or a verified historical Nobitex dataset.
+
 - GitHub Actions runner in `runtime/github_actions_runner.py`: reads the durable paper snapshot from the authenticated Worker bridge, prioritizes open positions, runs a bounded public-data scan, retries failed wave notifications by preserving prior alert state, and commits the cursor/wave state with optimistic versioning. The workflow is manual-dispatch only; no cron is enabled.
 
 - Authenticated GitHub Actions state bridge: Worker-only `GET/POST /internal/state`, Bearer-token protection, D1 version-conflict rejection, and strict IRT/wave-state payload validation. It only transfers virtual portfolio state and exposes no real-trading operation.
@@ -34,7 +36,7 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Verified
 
-- Latest runner/notification retry and scan-cursor regression suite: 103 tests passed in run [48533341019](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48533341019) on 2026-12-10.
+- Latest full suite: 108 tests passed in run [48534079535](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48534079535) on 2026-12-10.
 
 - Unit suite expanded to 97 tests; run [48532283972](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48532283972) passed on 2026-12-10, including scan-cycle and state-bridge validation tests.
 
