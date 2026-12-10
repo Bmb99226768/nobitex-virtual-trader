@@ -128,11 +128,12 @@ class PaperBroker:
                  "average_fill_price": "0", "fees_toman": "0",
                  "status": "pending", "created_at": int(timestamp)}
         remaining_budget = min(budget, self.cash)
+        target_quantity = budget / (asks[0][0] * (1 + fee))
         total_qty = Decimal("0")
         total_cost = Decimal("0")
         for price, available in asks:
             unit_cost = price * (1 + fee)
-            qty = min(available, remaining_budget / unit_cost)
+            qty = min(available, remaining_budget / unit_cost, target_quantity - total_qty)
             if qty <= 0:
                 break
             notional = qty * price
@@ -146,8 +147,11 @@ class PaperBroker:
                 break
         if total_qty <= 0:
             raise BrokerError("No executable ask liquidity")
-        order["quantity"] = str(total_qty)
-        order["status"] = "filled" if remaining_budget <= Decimal("0.00000001") else "partially_filled"
+        order["quantity"] = str(target_quantity)
+        order["status"] = (
+            "filled" if total_qty >= target_quantity - Decimal("0.00000001")
+            else "partially_filled"
+        )
         self.orders[order["id"]] = order
         existing = self.positions.get(symbol)
         if existing:
