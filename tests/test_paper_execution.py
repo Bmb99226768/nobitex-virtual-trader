@@ -46,6 +46,32 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertLess(position.stop_price, position.average_entry_price)
         self.assertLessEqual(position.total_entry_cost, Decimal("1666667"))
 
+    def test_existing_position_is_closed_when_its_stop_is_hit(self):
+        broker = PaperBroker()
+        entry_book = {
+            "bids": [{"price_toman": "11990", "quantity": "10000"}],
+            "asks": [{"price_toman": "12010", "quantity": "10000"}],
+        }
+        broker.submit_market_buy(
+            "AAAIRT", entry_book, budget_toman=500000,
+            fee_rate=0.001, timestamp=1,
+        )
+        broker.positions["AAAIRT"].stop_price = Decimal("100")
+        row = market_row("watch")
+        row["price_toman"] = "90"
+        row["order_book"] = {
+            "spread_percent": 2.2,
+            "bids": [{"price_toman": "89", "quantity": "10000"}],
+            "asks": [{"price_toman": "91", "quantity": "10000"}],
+        }
+        report = execute_paper_cycle(
+            broker, {"results": [row]}, timestamp=2,
+            config=PaperExecutionConfig(fee_rate=0.001),
+        )
+        self.assertNotIn("AAAIRT", broker.positions)
+        self.assertEqual(report["paper_orders_executed"], 1)
+        self.assertEqual(report["actions"][0]["action"], "exit_submitted")
+
     def test_watch_candidate_never_opens_a_position(self):
         broker = PaperBroker()
         report = execute_paper_cycle(
