@@ -44,9 +44,16 @@ def _num(value):
 
 
 def _book_metrics(book):
-    if not isinstance(book, dict):
+    # Accept both the normalized Nobitex OrderBook dataclass and plain dicts
+    # used by deterministic unit tests and the paper broker.
+    if book is None:
         return None, None
-    bids, asks = book.get("bids"), book.get("asks")
+    if isinstance(book, dict):
+        bids, asks = book.get("bids"), book.get("asks")
+        spread_value = book.get("spread_percent")
+    else:
+        bids, asks = getattr(book, "bids", None), getattr(book, "asks", None)
+        spread_value = getattr(book, "spread_percent", None)
     if not isinstance(bids, (list, tuple)) or not isinstance(asks, (list, tuple)) or not bids or not asks:
         return None, None
 
@@ -71,7 +78,7 @@ def _book_metrics(book):
     bid_value = sum(p * q for p, q in bid_levels)
     ask_value = sum(p * q for p, q in ask_levels)
     imbalance = bid_value / ask_value if ask_value else None
-    spread = _num(book.get("spread_percent"))
+    spread = _num(spread_value)
     if spread is None:
         mid = (bid_levels[0][0] + ask_levels[0][0]) / 2
         spread = ((ask_levels[0][0] - bid_levels[0][0]) / mid * 100) if mid else None
