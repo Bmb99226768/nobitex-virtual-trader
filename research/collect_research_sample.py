@@ -36,12 +36,12 @@ def _archive_candles(base_url, token, symbol, resolution, candles, inserted_at):
     """Send closed candles to the authenticated append-only D1 archive."""
     url = base_url.rstrip("/") + "/internal/history"
     totals = {"received": len(candles), "batches": 0}
-    for offset in range(0, len(candles), 500):
+    for offset in range(0, len(candles), 100):
         payload = {
             "symbol": symbol,
             "resolution": resolution,
             "inserted_at": int(inserted_at),
-            "candles": candles[offset:offset + 500],
+            "candles": candles[offset:offset + 100],
         }
         request = Request(
             url,
