@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Callable, Mapping
 
 from research.nobitex_history import (
-    HistoricalDataset, download_history, INTERVAL_SECONDS,
+    HistoricalDataset, download_history,
 )
 
 
