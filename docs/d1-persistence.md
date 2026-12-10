@@ -21,6 +21,7 @@ Apply both migrations in order:
 
 1. `migrations/0001_init.sql`
 2. `migrations/0002_paper_broker_persistence.sql`
+3. `migrations/0003_scan_cursor.sql`
 
 The second migration adds broker restoration fields and the write guard. Do not
 apply it manually more than once; use Wrangler's migration tracking.
@@ -80,7 +81,8 @@ uses a D1-compatible test double to verify:
 - initial portfolio creation and restore in a new repository instance;
 - persistence of partial exits, stop flags and a single aggregated closed trade;
 - rollback of a stale concurrent writer, including its event row;
-- no duplicate fills/orders on repeated saves.
+- no duplicate fills/orders on repeated saves;
+- durable scan-cursor recovery for rotating market batches.
 
 These are local integration tests against SQLite semantics. They do not prove
 that a live Cloudflare D1 database has been created, bound, migrated or tested.
