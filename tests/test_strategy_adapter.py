@@ -35,8 +35,8 @@ class StrategyAdapterTests(unittest.TestCase):
         with patch("research.strategy_adapter.analyze_market_snapshot", side_effect=fake_analysis):
             result = callback("ABCIRT", five, five[-1])
 
-        # The 5m bar closes at 3900. Hourly bar at 0 closes at 3600;
-        # hourly bar at 3600 is still open. No 4h bar has closed yet.
+        # The 5m bar closes at 7500. Hourly bar at 3600 has closed;
+        # hourly bar at 7200 is still open. No 4h bar has closed yet.
         self.assertEqual([x["time"] for x in captured["candles_1h"]], [3600])
         self.assertEqual(captured["candles_4h"], [])
         self.assertEqual([x["time"] for x in captured["candles_5m"]], [7200])
