@@ -132,6 +132,8 @@ def run_scan_cycle(
                 "explosive_opportunity": analysis.get("explosive_opportunity", {}),
                 "wave_state": states[symbol],
                 "analysis": analysis,
+                # Keep the exact public snapshot for paper fills and exits.
+                "order_book": book_summary,
             })
             if symbol not in priority_set and not rotation_blocked:
                 successful_cursor = symbol
