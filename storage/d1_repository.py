@@ -74,6 +74,7 @@ class D1PaperRepository:
         self._known_fill_keys: set[str] = set()
         self._known_trade_keys: set[str] = set()
         self._known_wave_states: dict[str, dict] = {}
+        self._last_scanned_symbol: str | None = None
 
     async def _first(self, sql: str, *params):
         statement = self.db.prepare(sql)
@@ -186,6 +187,13 @@ class D1PaperRepository:
         except Exception as exc:
             raise D1RepositoryError("Persisted paper portfolio is invalid") from exc
 
+    async def load_scan_cursor(self) -> str | None:
+        row = await self._first(
+            "SELECT last_scanned_symbol FROM scan_state WHERE id = 1"
+        )
+        self._last_scanned_symbol = row.get("last_scanned_symbol") if row else None
+        return self._last_scanned_symbol
+
     async def load_wave_states(self) -> dict[str, dict]:
         rows = await self._all(
             "SELECT symbol, state_json FROM wave_states ORDER BY symbol"
@@ -204,7 +212,8 @@ class D1PaperRepository:
 
     async def save(self, broker: PaperBroker, *, timestamp: int,
                    event_type: str = "paper_state_saved",
-                   wave_states: dict[str, dict] | None = None) -> int:
+                   wave_states: dict[str, dict] | None = None,
+                   last_scanned_symbol: str | None = None) -> int:
         if self.version is None:
             raise D1RepositoryError("Call load() before save()")
         expected_version = self.version
@@ -333,6 +342,21 @@ class D1PaperRepository:
                 trade.get("exit_fees_toman", "0"), int(trade.get("partial_exit_count", 0)), key,
             ))
 
+        cursor_changed = False
+        if last_scanned_symbol is not None:
+            if (not isinstance(last_scanned_symbol, str)
+                    or not last_scanned_symbol.endswith("IRT")
+                    or not last_scanned_symbol[:-3].isalnum()):
+                raise D1RepositoryError("Scan cursor must be a Nobitex IRT symbol")
+            cursor_changed = last_scanned_symbol != self._last_scanned_symbol
+            if cursor_changed:
+                statements.append(self.db.prepare(
+                    "INSERT INTO scan_state (id, last_scanned_symbol, updated_at) "
+                    "VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                    "last_scanned_symbol=excluded.last_scanned_symbol, "
+                    "updated_at=excluded.updated_at"
+                ).bind(last_scanned_symbol, int(timestamp)))
+
         changed_wave_states = []
         for symbol, state in (wave_states or {}).items():
             if not isinstance(symbol, str) or not symbol.endswith("IRT") or not isinstance(state, dict):
@@ -354,6 +378,7 @@ class D1PaperRepository:
             "open_positions": len(positions), "orders": len(changed_orders),
             "new_fills": len(new_fill_keys), "new_closed_trades": len(new_trade_keys),
             "wave_states_updated": len(changed_wave_states),
+            "scan_cursor_updated": cursor_changed,
         }
         statements.append(self.db.prepare(
             "INSERT INTO runtime_events (event_type, symbol, payload_json, created_at) "
@@ -374,4 +399,6 @@ class D1PaperRepository:
         self._known_trade_keys.update(new_trade_keys)
         for symbol, state in changed_wave_states:
             self._known_wave_states[symbol] = dict(state)
+        if cursor_changed:
+            self._last_scanned_symbol = last_scanned_symbol
         return self.version
