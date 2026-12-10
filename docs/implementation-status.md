@@ -21,21 +21,23 @@ This document distinguishes implemented code from live-runtime integration.
 - Position supervision that advances the stop and requests simulated exits using bid depth.
 - Persian five-day report formatter.
 - Async Bale text sender using Worker Fetch and externally supplied secrets.
-- D1 schema migration for portfolio, positions, orders, fills, closed trades, wave states and runtime events.
+- D1 schema migrations for portfolio, positions, orders, fills, closed trades, wave states and runtime events.
+- D1 paper-broker repository adapter: restores the complete broker state and persists portfolio, open positions, stop/explosive flags, orders, fills and completed trades. Multi-table saves use D1 atomic batches with an optimistic-version CHECK guard; stale concurrent writers roll back. Orders are upserted only when changed, and fills/trades are deduplicated by stable hashes.
+- D1 adapter tests apply both migrations to SQLite and verify restart restoration, partial-exit aggregation, stop-state persistence, duplicate prevention and stale-writer rollback.
 
 ## Verified
 
 - Public Nobitex API read-only smoke tests previously succeeded for eligible RLS markets, 5m/15m/1h/4h candles and order book.
-- GitHub Actions unit suite on this branch: 82 tests passed in run [48529530139](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48529530139) (2026-12-10), commit `a5cc5b02764ac36fb4ab4b44776d1aa4c7573061`).
+- GitHub Actions unit suite on this branch: 86 tests passed in run [48530256593](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48530256593) (2026-12-10), commit `cf4733f3491146374395dd2f63bae3b61897a738`).
 - No real order endpoint or account credential exists in the paper broker.
 - No changes were made to the previous private or public scanner repositories or to this repository's `main` branch.
 
 ## Not complete / not yet verified
 
-- A D1 repository adapter and transactional persistence integration are not yet wired into the Worker. The paper broker is currently in-memory; its snapshot/restore capability is not itself durable storage.
+- The D1 repository adapter is implemented but not yet wired into the Worker cycle. No live D1 database ID/binding has been configured, and the two migrations have not been applied to the user's remote Cloudflare database. The adapter's tests use SQLite semantics; a live Cloudflare D1 binding test remains necessary.
 - The full scheduled market-universe scan and concurrency/rate-limit orchestration are not yet connected to the analysis and strategy modules.
 - Limit-order lifecycle (resting, expiry, cancellation and conservative queue assumptions) is not yet implemented. Current broker supports order-book market execution and partial fills.
-- Position-level partial exits are aggregated in the in-memory broker and reflected in realized P/L reporting. This still needs end-to-end verification after durable D1 persistence is implemented.
+- Position-level partial exits are aggregated by the broker and restored through the D1 adapter. A live Cloudflare restart/recovery test is still outstanding.
 - Bale credentials/chat ID are not configured or tested against a real chat.
 - Five-day report scheduling is not connected.
 - Cron triggers, D1 binding, secrets and Cloudflare Worker runtime deployment are not configured or verified.
