@@ -2,7 +2,9 @@ import unittest
 from decimal import Decimal
 
 from virtual_trader.paper_broker import PaperBroker
-from virtual_trader.position_manager import PositionManagerConfig, supervise_position
+from virtual_trader.position_manager import (
+    PositionManagerConfig, supervise_position, supervise_explosive_position,
+)
 
 
 def book():
@@ -48,6 +50,37 @@ class PositionManagerTests(unittest.TestCase):
             support_price=95, confirmed_swing_low=96,
             order_book=book(), fee_rate=0, timestamp=4, config=self.config)
         self.assertEqual(result["status"], "no_position")
+
+    def test_explosive_engine_executes_partial_exit_and_persists_flag(self):
+        position = self.broker.positions["BTCIRT"]
+        position.high_watermark = Decimal("145")
+        result = supervise_explosive_position(
+            self.broker, "BTCIRT", current_price=145, order_book=book(),
+            fee_rate=0, timestamp=5, return_5m_percent=1.0,
+            orderbook_imbalance=1.4,
+        )
+        self.assertEqual(result["status"], "exit_filled")
+        self.assertEqual(result["decision"]["action"], "partial_exit")
+        self.assertIn("BTCIRT", self.broker.positions)
+        self.assertTrue(self.broker.positions["BTCIRT"].explosive_partial_taken)
+        restored = PaperBroker.restore(self.broker.snapshot())
+        self.assertTrue(restored.positions["BTCIRT"].explosive_partial_taken)
+
+    def test_explosive_engine_executes_full_exit_after_peak_giveback(self):
+        position = self.broker.positions["BTCIRT"]
+        position.high_watermark = Decimal("155")
+        deep_book = {
+            "bids": [[134, 100], [133, 100]],
+            "asks": [[135, 100], [136, 100]],
+        }
+        result = supervise_explosive_position(
+            self.broker, "BTCIRT", current_price=135, order_book=deep_book,
+            fee_rate=0, timestamp=6, return_5m_percent=-1.0,
+            orderbook_imbalance=1.0,
+        )
+        self.assertEqual(result["decision"]["action"], "exit_all")
+        self.assertEqual(result["status"], "exit_filled")
+        self.assertNotIn("BTCIRT", self.broker.positions)
 
 
 if __name__ == "__main__":
