@@ -62,6 +62,8 @@ def _book_metrics(book):
         for item in raw[:5]:
             if isinstance(item, dict):
                 p, q = _num(item.get("price_toman", item.get("price"))), _num(item.get("quantity"))
+            elif hasattr(item, "price_toman") and hasattr(item, "quantity"):
+                p, q = _num(item.price_toman), _num(item.quantity)
             else:
                 try:
                     p, q = _num(item[0]), _num(item[1])
