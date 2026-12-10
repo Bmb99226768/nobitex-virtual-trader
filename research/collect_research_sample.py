@@ -50,6 +50,7 @@ def _archive_candles(base_url, token, symbol, resolution, candles, inserted_at):
                 "Authorization": f"Bearer {token}",
                 "Content-Type": "application/json",
                 "Accept": "application/json",
+                "User-Agent": "NobitexVirtualTrader-HistoricalArchive/1.0 (GitHub Actions; read-only)",
             },
             method="POST",
         )
