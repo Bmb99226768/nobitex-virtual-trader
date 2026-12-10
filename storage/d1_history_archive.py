@@ -11,7 +11,7 @@ class D1HistoryArchiveError(RuntimeError):
 
 
 _ALLOWED_RESOLUTIONS = {"5", "15", "60", "240"}
-_BATCH_SIZE = 100
+_BATCH_SIZE = 25
 
 
 def _validate_candle(symbol: str, resolution: str, candle: Mapping) -> dict:
