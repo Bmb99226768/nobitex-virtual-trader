@@ -56,7 +56,7 @@ def supervise_position(broker, symbol, *, current_price, atr, support_price,
         stop_price=float(position.stop_price),
         high_watermark=float(position.high_watermark or position.average_entry_price),
         active=position.trailing_active,
-        exit_triggered=False,
+        exit_triggered=position.stop_exit_triggered,
     )
     updated = advance_trailing_stop(
         state, current_price=current_price, atr=atr,
@@ -68,6 +68,7 @@ def supervise_position(broker, symbol, *, current_price, atr, support_price,
     position.stop_price = type(position.stop_price)(str(updated.stop_price))
     position.high_watermark = type(position.average_entry_price)(str(updated.high_watermark))
     position.trailing_active = updated.active
+    position.stop_exit_triggered = updated.exit_triggered
     if not updated.exit_triggered:
         return {"status": "holding", "stop_price": str(position.stop_price),
                 "high_watermark": str(position.high_watermark), "exit_order": None}
