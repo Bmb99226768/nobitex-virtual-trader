@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 from market_data.nobitex_public import NobitexPublicMarketData
 from runtime.scan_cycle import run_scan_cycle
 from virtual_trader.paper_broker import PaperBroker
+from virtual_trader.paper_execution import PaperExecutionConfig, execute_paper_cycle
 
 
 class RunnerError(RuntimeError):
@@ -66,11 +67,11 @@ def _send_bale(message, *, token, chat_id, timeout=15):
         return {"sent": False, "reason": f"Bale delivery failed ({type(exc).__name__})"}
 
 
-def build_state_payload(state, scan_result, timestamp):
+def build_state_payload(state, scan_result, timestamp, broker_snapshot=None):
     return {
         "expected_version": int(state["version"]),
         "timestamp": int(timestamp),
-        "broker_snapshot": state["broker_snapshot"],
+        "broker_snapshot": broker_snapshot if broker_snapshot is not None else state["broker_snapshot"],
         "wave_states": scan_result["wave_states"],
         "last_scanned_symbol": scan_result["last_scanned_symbol"],
     }
@@ -79,7 +80,7 @@ def build_state_payload(state, scan_result, timestamp):
 def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
              batch_size=8, request_delay_seconds=0.75, now=None,
              market_client=None, request_json=_request_json, bale_sender=_send_bale,
-             analysis_fn=None, wave_classifier=None):
+             analysis_fn=None, wave_classifier=None, paper_config=None):
     base = str(bridge_url or "").strip().rstrip("/")
     secret = str(bridge_token or "").strip()
     if not base.startswith("https://") or not secret:
@@ -101,6 +102,10 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         request_delay_seconds=request_delay_seconds,
         **({"analysis_fn": analysis_fn} if analysis_fn is not None else {}),
         **({"wave_classifier": wave_classifier} if wave_classifier is not None else {}),
+    )
+    execution = execute_paper_cycle(
+        broker, scan, timestamp=timestamp,
+        config=paper_config or PaperExecutionConfig(),
     )
     # Deliver alerts before committing their cooldown state. If delivery fails,
     # restore that symbol's previous state so the next cycle can retry it.
@@ -125,7 +130,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         else:
             scan["wave_states"][symbol] = previous
 
-    payload = build_state_payload(state, scan, timestamp)
+    payload = build_state_payload(state, scan, timestamp, broker.snapshot())
     saved = request_json(f"{base}/internal/state", method="POST",
                          token=secret, payload=payload)
     if saved.get("saved") is not True:
@@ -143,7 +148,12 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "alerts_generated": len(scan["alerts"]),
         "alerts_sent": sent,
         "alerts_failed": failed,
-        "paper_orders_executed": 0,
+        "paper_orders_executed": execution["paper_orders_executed"],
+        "paper_open_positions": execution["open_positions"],
+        "paper_actions": execution["actions"],
+        "paper_execution_errors": execution["errors"],
+        "risk_percent_per_trade": execution["risk_percent_per_trade"],
+        "risk_budget_per_trade_toman": execution["risk_budget_per_trade_toman"],
         "order_authorized": False,
         "next_cursor": scan["last_scanned_symbol"],
     }
