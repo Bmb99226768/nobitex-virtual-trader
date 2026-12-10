@@ -39,10 +39,12 @@ This document distinguishes implemented code from live-runtime integration.
 - No real order endpoint or account credential exists in the paper broker.
 - No changes were made to the previous private or public scanner repositories or to this repository's `main` branch.
 
+- Latest scan-cycle/state-bridge suite: 98 tests passed in run [48532494103](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48532494103) on 2026-12-10.
+
 ## Not complete / not yet verified
 
 - The D1 repository adapter is implemented but not yet wired into the Worker cycle. No live D1 database ID/binding has been configured, and the two migrations have not been applied to the user's remote Cloudflare database. The adapter's tests use SQLite semantics; a live Cloudflare D1 binding test remains necessary.
-- The bounded market-rotation selector and D1 cursor are implemented, but the live scheduled market-universe scan, rate-limit budgeting and position-first cycle orchestration are not yet connected to the analysis and strategy modules.
+- The bounded market-rotation selector, position-first scan orchestration and D1 cursor are now connected in a testable cycle. The production runner, durable bridge invocation, rate-limit tuning and live scheduled execution remain unfinished. The cursor advances only past successfully analyzed non-priority markets.
 - Limit-order lifecycle (resting, expiry, cancellation and conservative queue assumptions) is not yet implemented. Current broker supports order-book market execution and partial fills.
 - Position-level partial exits are aggregated by the broker and restored through the D1 adapter. A live Cloudflare restart/recovery test is still outstanding.
 - Bale credentials/chat ID are not configured or tested against a real chat.
