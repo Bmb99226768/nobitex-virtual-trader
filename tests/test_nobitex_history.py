@@ -101,5 +101,31 @@ class NobitexHistoryTests(unittest.TestCase):
             )
 
 
+    def test_public_client_uses_explicit_historical_to_timestamp(self):
+        from market_data.nobitex_public import NobitexPublicMarketData
+
+        captured = {}
+
+        def transport(url, params, timeout):
+            captured.update(params)
+            return {
+                "s": "ok", "t": [3600], "o": [10000], "h": [10100],
+                "l": [9900], "c": [10050], "v": [12],
+            }
+
+        client = NobitexPublicMarketData(transport=transport, clock=lambda: 5000)
+        candles = client.get_candles("ABCIRT", "5", 1, to_timestamp=4000)
+        self.assertEqual(captured["to"], "4000")
+        self.assertEqual(captured["countback"], "1")
+        self.assertEqual(candles[0].close_toman, 10050)
+
+    def test_public_client_rejects_invalid_historical_to_timestamp(self):
+        from market_data.nobitex_public import NobitexPublicMarketData
+
+        client = NobitexPublicMarketData(transport=lambda *args: {}, clock=lambda: 5000)
+        with self.assertRaises(ValueError):
+            client.get_candles("ABCIRT", "5", 10, to_timestamp=True)
+
+
 if __name__ == "__main__":
     unittest.main()
