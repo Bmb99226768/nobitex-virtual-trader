@@ -23,6 +23,22 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("تعداد معاملات بسته‌شده: 0", report)
         self.assertIn("درصد برد: 0.0٪", report)
 
+    def test_partial_realized_pnl_is_counted_without_closing_open_trade(self):
+        report = build_five_day_report(
+            initial_capital=5000000, cash=4900000,
+            closed_trades=[{"realized_pnl_toman": "10000"}],
+            open_positions=[{
+                "symbol": "BTCIRT", "quantity": "1",
+                "mark_price_toman": "600000",
+                "total_entry_cost_toman": "550000",
+                "realized_pnl_accumulated_toman": "25000",
+            }],
+            as_of=1796900000,
+        )
+        self.assertIn("سود/زیان خالص تحقق‌یافته پس از هزینه‌ها: 35,000 تومان", report)
+        self.assertIn("تعداد معاملات بسته‌شده: 1", report)
+        self.assertIn("تحقق‌یافته از خروج پله‌ای 25,000 تومان", report)
+
 
 if __name__ == "__main__":
     unittest.main()
