@@ -6,6 +6,9 @@ pending historical Nobitex backtesting. A stop trigger is not a guaranteed fill.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
+
+from .explosive_engine import evaluate_explosive_exit
 
 from .trailing_stop import StopState, advance_trailing_stop, initial_stop
 
@@ -76,3 +79,71 @@ def supervise_position(broker, symbol, *, current_price, atr, support_price,
     )
     return {"status": "exit_submitted", "stop_price": str(position.stop_price),
             "high_watermark": str(position.high_watermark), "exit_order": order}
+
+
+
+def supervise_explosive_position(
+    broker, symbol, *, current_price, order_book, fee_rate, timestamp,
+    return_5m_percent, orderbook_imbalance, below_micro_support=False,
+    protective_atr=None, protective_atr_multiple=1.5,
+):
+    """Apply explosive-wave exit decisions to an existing paper position.
+
+    Partial/full exits are simulated against current bid depth. A profit-protect
+    stop can only move upward; regular stop supervision remains responsible for
+    triggering that stop and simulating its fill.
+    """
+    position = broker.positions.get(symbol)
+    if position is None:
+        return {"status": "no_position", "decision": None, "exit_order": None}
+
+    decision = evaluate_explosive_exit(
+        entry_price=position.average_entry_price,
+        current_price=current_price,
+        peak_price=position.high_watermark or position.average_entry_price,
+        return_5m_percent=return_5m_percent,
+        orderbook_imbalance=orderbook_imbalance,
+        below_micro_support=below_micro_support,
+        partial_taken=position.explosive_partial_taken,
+    )
+    action = decision.get("action")
+    if action in {"invalid_data", "hold"}:
+        return {"status": action, "decision": decision, "exit_order": None}
+
+    if action == "protect_profit":
+        if protective_atr is not None:
+            atr = Decimal(str(protective_atr))
+            multiple = Decimal(str(protective_atr_multiple))
+            if atr > 0 and multiple > 0:
+                candidate = Decimal(str(position.high_watermark or current_price)) - atr * multiple
+                if candidate > 0 and Decimal(str(current_price)) > candidate:
+                    previous = position.stop_price or Decimal("0")
+                    position.stop_price = max(previous, candidate)
+        return {
+            "status": "profit_protected",
+            "decision": decision,
+            "stop_price": str(position.stop_price) if position.stop_price is not None else None,
+            "exit_order": None,
+        }
+
+    if action == "partial_exit":
+        fraction = Decimal(str(decision.get("fraction", 0)))
+        quantity = position.quantity * fraction
+        if quantity <= 0 or fraction >= 1:
+            return {"status": "invalid_partial_quantity", "decision": decision, "exit_order": None}
+    elif action == "exit_all":
+        quantity = position.quantity
+    else:
+        return {"status": "unsupported_action", "decision": decision, "exit_order": None}
+
+    order = broker.submit_market_sell(
+        symbol, order_book, quantity=quantity,
+        fee_rate=fee_rate, timestamp=timestamp,
+    )
+    filled = Decimal(str(order.get("filled_quantity", "0")))
+    if action == "partial_exit" and filled > 0:
+        position_after = broker.positions.get(symbol)
+        if position_after is not None:
+            position_after.explosive_partial_taken = True
+    status = "exit_filled" if order.get("status") == "filled" else "exit_partially_filled"
+    return {"status": status, "decision": decision, "exit_order": order}
