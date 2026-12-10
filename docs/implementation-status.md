@@ -4,6 +4,8 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Implemented on `feature/analysis-engine-port`
 
+- GitHub Actions runner in `runtime/github_actions_runner.py`: reads the durable paper snapshot from the authenticated Worker bridge, prioritizes open positions, runs a bounded public-data scan, retries failed wave notifications by preserving prior alert state, and commits the cursor/wave state with optimistic versioning. The workflow is manual-dispatch only; no cron is enabled.
+
 - Authenticated GitHub Actions state bridge: Worker-only `GET/POST /internal/state`, Bearer-token protection, D1 version-conflict rejection, and strict IRT/wave-state payload validation. It only transfers virtual portfolio state and exposes no real-trading operation.
 
 - Public Nobitex RLS market-data adapter: market stats, UDF candles and order book; prices normalized to toman and symbols restricted to IRT.
@@ -32,6 +34,8 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Verified
 
+- Latest runner/notification retry test suite: 102 tests passed in run [48533085776](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48533085776) on 2026-12-10.
+
 - Unit suite expanded to 97 tests; run [48532283972](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48532283972) passed on 2026-12-10, including scan-cycle and state-bridge validation tests.
 
 - Public Nobitex API read-only smoke tests previously succeeded for eligible RLS markets, 5m/15m/1h/4h candles and order book.
@@ -42,6 +46,8 @@ This document distinguishes implemented code from live-runtime integration.
 - Latest scan-cycle/state-bridge suite: 98 tests passed in run [48532494103](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48532494103) on 2026-12-10.
 
 ## Not complete / not yet verified
+
+- Manual runner workflow is present at `.github/workflows/virtual-trader-cycle.yml`; it requires private Cloudflare bridge secrets and is not scheduled. Setup prerequisites are documented in `docs/github-actions-runner.md`.
 
 - The D1 repository adapter is implemented but not yet wired into the Worker cycle. No live D1 database ID/binding has been configured, and the two migrations have not been applied to the user's remote Cloudflare database. The adapter's tests use SQLite semantics; a live Cloudflare D1 binding test remains necessary.
 - The bounded market-rotation selector, position-first scan orchestration and D1 cursor are now connected in a testable cycle. The production runner, durable bridge invocation, rate-limit tuning and live scheduled execution remain unfinished. The cursor advances only past successfully analyzed non-priority markets.
