@@ -4,7 +4,7 @@
 
 - `storage.d1_repository.D1PaperRepository` loads and restores the paper broker.
 - The adapter persists portfolio cash/version/sequence, open positions, stop state,
-  explosive partial-exit state, orders, fills and completed trades.
+  explosive partial-exit state, orders, fills, completed trades and early-wave alert state.
 - A D1 `batch()` groups a state transition and its ledger writes into one atomic
   transaction.
 - An optimistic version guard rejects stale writers. The guard uses a SQLite
@@ -60,8 +60,12 @@ migrations have been verified.
 ```python
 repository = D1PaperRepository(self.env.DB)
 broker = await repository.load()
+wave_states = await repository.load_wave_states()
+# Analyze markets and update wave_states here.
 # Perform only paper-broker state transitions here.
-await repository.save(broker, timestamp=scheduled_timestamp)
+await repository.save(
+    broker, timestamp=scheduled_timestamp, wave_states=wave_states
+)
 ```
 
 A new database returns the agreed initial paper balance of 5,000,000 toman and
