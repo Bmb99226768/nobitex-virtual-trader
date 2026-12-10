@@ -4,7 +4,7 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Implemented on `feature/analysis-engine-port`
 
-- Historical research replay harness: `research/backtest.py` evaluates signals on each closed candle and fills only at the next candle open; fee and slippage assumptions are mandatory inputs. It reports net PnL, win rate, profit factor, expectancy, close-based drawdown and fees. It is an infrastructure layer only; it is not yet wired to production strategy signals or a verified historical Nobitex dataset. The public market-data client now accepts an explicit UDF `to` cutoff, and `research/nobitex_history.py` adds bounded countback pagination, closed-candle filtering, OHLCV validation, deduplication and missing-interval reporting. Live multi-page collection is not yet verified.
+- Historical research replay harness: `research/backtest.py` evaluates signals on each closed candle and fills only at the next candle open; fee and slippage assumptions are mandatory inputs. It reports net PnL, win rate, profit factor, expectancy, close-based drawdown and fees. `research/strategy_adapter.py` now connects the production multi-timeframe analysis service to replay and exposes only higher-timeframe candles fully closed at each 5m decision boundary. It maps only explicit `buy_confirmed` setup stages to replay intents. Historical order-book-dependent explosive entries are explicitly not evaluated. The public market-data client supports an explicit UDF `to` cutoff, and `research/nobitex_history.py` adds bounded pagination, closed-candle filtering, OHLCV validation, deduplication and missing-interval reporting. Live multi-page collection and full strategy replay are not yet verified.
 
 - GitHub Actions runner in `runtime/github_actions_runner.py`: reads the durable paper snapshot from the authenticated Worker bridge, prioritizes open positions, runs a bounded public-data scan, retries failed wave notifications by preserving prior alert state, and commits the cursor/wave state with optimistic versioning. The workflow is manual-dispatch only; no cron is enabled.
 
@@ -36,7 +36,7 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Verified
 
-- Latest full suite: 117 tests passed in run [48535013644](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48535013644) on 2026-12-10, including nine new historical-data pagination and validation tests.
+- Latest previously verified full suite: 117 tests passed in run [48535013644](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48535013644) on 2026-12-10, including historical-data pagination and validation tests. Four new replay-adapter alignment tests have been added since then; their final CI run is pending.
 
 - Unit suite expanded to 97 tests; run [48532283972](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48532283972) passed on 2026-12-10, including scan-cycle and state-bridge validation tests.
 
