@@ -57,6 +57,7 @@ def analyze_market_snapshot(
     live_price=None,
     order_book=None,
     day_change_percent=None,
+    symbol=None,
 ):
     """Analyze one RLS market snapshot across 5m/15m/1h/4h and 24-96h.
 
@@ -79,10 +80,10 @@ def analyze_market_snapshot(
     long_wave = analyze_long_term_wave(rows_1h)
     explosive = assess_explosive_entry(rows_5m, order_book)
     explosive_opportunity = score_explosive_opportunity(
-        symbol="UNKNOWNIRT", price_toman=live_price,
+        symbol=symbol, price_toman=live_price,
         day_change_percent=day_change_percent,
         explosive_assessment=explosive, order_book=order_book,
-    ) if live_price is not None and day_change_percent is not None else {
+    ) if symbol is not None and live_price is not None and day_change_percent is not None else {
         "stage": "watch", "entry_authorized": False,
         "reasons": ["قیمت زنده و تغییر روزانه برای ارزیابی فرصت انفجاری لازم است"],
     }
