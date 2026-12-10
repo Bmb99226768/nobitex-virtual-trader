@@ -1,7 +1,7 @@
 """Stateful early-wave alert classification; notifications are emitted by caller.
 
-This module deliberately separates informational trend alerts from entry
-authorization. State must be persisted by the caller between scheduled runs.
+Fast 5-30 minute impulse alerts are separated from late-stage acceleration and
+from entry confirmation. State must be persisted between scheduled runs.
 """
 from __future__ import annotations
 
@@ -19,12 +19,7 @@ def _number(value):
 def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
                         start_cooldown_seconds=21600,
                         update_cooldown_seconds=10800):
-    """Return {state, alert}; alert is None or a Persian user-facing event.
-
-    The first alert is intentionally earlier than a buy confirmation. A trend
-    start records its timestamp and reference price. Corrections do not erase
-    the original start while the close remains above that reference.
-    """
+    """Return {state, alert}; an alert is informational, never order approval."""
     symbol = str(symbol).upper()
     if not symbol.endswith("IRT"):
         raise ValueError("Only Nobitex IRT symbols are supported")
@@ -34,6 +29,8 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
     long = analysis.get("long_wave") or {}
     windows = long.get("windows") or {}
     changes = short.get("changes") or {}
+    fast = short.get("fast_momentum") or {}
+    fast_windows = fast.get("windows") or {}
 
     h1 = _number(changes.get("1h"))
     h2 = _number(changes.get("2h"))
@@ -46,17 +43,18 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
     if price is None or price <= 0:
         return {"state": prior, "alert": None}
 
-    # Early impulse: modest acceleration across short windows, optionally
-    # supported by a positive 24h background. No single percentage is a buy.
-    short_impulse = (
-        (h1 is not None and h1 >= 1.0)
-        or (h2 is not None and h2 >= 1.8)
-        or (h3 is not None and h3 >= 2.5)
+    fast_impulse = bool(fast.get("early_impulse"))
+    # Backward compatibility for old analysis payloads, but new snapshots use
+    # sub-hour price/volume evidence as the primary early-warning path.
+    legacy_impulse = (
+        (_number(changes.get("1h")) is not None and changes["1h"] >= 2.5)
+        or (_number(changes.get("2h")) is not None and changes["2h"] >= 3.5)
+        or (_number(changes.get("3h")) is not None and changes["3h"] >= 4.5)
     )
-    long_support = any(v is not None and v >= 1.5 for v in (d1, d2, d3, d4))
+    momentum = fast_impulse or legacy_impulse
     score = sum(1 for v in (h1, h2, h3, d1, d2, d3, d4) if v is not None and v > 0)
-    score += sum(1 for v in (h1, h2, h3) if v is not None and v >= 1.0)
-    momentum = short_impulse or (long_support and h1 is not None and h1 > 0)
+    score += sum(1 for v in fast_windows.values() if _number(v) is not None and v > 0)
+    score += len(fast.get("corroboration") or [])
 
     setup = (analysis.get("setup") or {}).get("stage")
     prior_active = bool(prior.get("active"))
@@ -67,19 +65,38 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
     alert = None
 
     if not prior_active and momentum:
+        # A move already extended by a large amount must not be labelled "early".
+        late_stage = (
+            (h2 is not None and h2 >= 12.0)
+            or (h1 is not None and h1 >= 10.0)
+        )
+        alert_type = "wave_acceleration_late" if late_stage else "wave_start"
+        move_text = (
+            "شتاب جدید پس از رشد قابل‌توجه دیده شده؛ احتمال ورود دیرهنگام وجود دارد."
+            if late_stage else
+            "نشانه‌های اولیه شتاب صعودی در بازه‌های کوتاه دیده شده است."
+        )
+        fast_text = []
+        for key in ("5m", "10m", "15m", "30m"):
+            value = _number(fast_windows.get(key))
+            if value is not None:
+                fast_text.append(f"{key} {value:+.2f}٪")
+        volume = _number(fast.get("rvol5m"))
+        if volume is not None:
+            fast_text.append(f"حجم نسبی ۵دقیقه {volume:.2f} برابر")
         state = {
             "active": True, "symbol": symbol, "start_time": now,
             "start_price": price, "last_alert_time": now,
-            "last_score": score, "last_stage": "wave_start",
-            "peak_score": score,
+            "last_score": score, "last_stage": alert_type,
+            "peak_score": score, "late_stage": late_stage,
         }
         alert = {
-            "type": "wave_start",
+            "type": alert_type,
             "message": (
-                f"هشدار اولیه روند صعودی — ارز: {symbol}\n"
-                f"قیمت شروع موج: {price:,.2f} تومان\n"
-                "نشانه‌های اولیه شکل‌گیری موج صعودی مشاهده شده است؛ "
-                "ارز زیر نظر قرار گیرد. این هشدار تأیید خرید نیست."
+                f"{'هشدار شتاب صعودی پس از رشد زیاد' if late_stage else 'هشدار اولیه روند صعودی'} — ارز: {symbol}\n"
+                f"قیمت مرجع تشخیص: {price:,.2f} تومان\n"
+                f"{' | '.join(fast_text)}\n"
+                f"{move_text} این هشدار تأیید خرید نیست."
             ),
         }
         return {"state": state, "alert": alert}
@@ -87,8 +104,6 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
     if not prior_active:
         return {"state": prior, "alert": None}
 
-    # If the market falls below its original wave reference materially, the
-    # wave is considered invalidated; a later impulse may start a fresh wave.
     if start_price and price < start_price * 0.965:
         state = {**prior, "active": False, "last_stage": "invalidated",
                  "invalidated_at": now, "last_price": price}
@@ -102,7 +117,7 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
     if score >= last_score + 2 and elapsed >= update_cooldown_seconds:
         alert = {
             "type": "wave_strengthening",
-            "message": f"تقویت روند صعودی — ارز: {symbol}\nقدرت نشانه‌های حرکتی افزایش یافته است؛ همچنان بررسی ورود جداگانه انجام می‌شود."
+            "message": f"تقویت روند صعودی — ارز: {symbol}\nقدرت نشانه‌های حرکتی افزایش یافته است؛ بررسی ورود جداگانه انجام می‌شود."
         }
         state = {**prior, "last_alert_time": now, "last_score": score,
                  "peak_score": peak, "last_stage": "strengthening", "last_price": price}
@@ -118,12 +133,10 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         state = {**prior, "last_score": max(last_score, score),
                  "peak_score": peak, "last_price": price}
 
-    # Entry confirmation is a distinct event and cannot be inferred from a
-    # wave alert. Caller may route this to the paper-entry decision engine.
     if setup == "buy_confirmed" and state.get("last_stage") != "entry_candidate":
         alert = {
             "type": "entry_candidate",
-            "message": f"فرصت ورود مجازی تأیید اولیه — ارز: {symbol}\nشرایط تحلیلی ورود فراهم شده؛ اجرای مجازی باید پس از کنترل ریسک و نقدشوندگی انجام شود."
+            "message": f"فرصت ورود مجازی تأیید اولیه — ارز: {symbol}\nکنترل ریسک و نقدشوندگی پیش از اجرای مجازی الزامی است."
         }
         state = {**state, "last_stage": "entry_candidate"}
     state["start_time"] = start_time
