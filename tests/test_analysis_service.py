@@ -68,6 +68,9 @@ class AnalysisServiceTests(unittest.TestCase):
 
     def test_snapshot_surfaces_fresh_explosive_candidate_despite_high_daily_change(self):
         five = make_candles(250, 300, growth=0.0001)
+        for row in five:
+            for field in ("open", "high", "low", "close"):
+                row[field] *= 100
         for index in range(len(five) - 3, len(five)):
             previous = five[index - 1]["close"]
             close = previous * 1.01
