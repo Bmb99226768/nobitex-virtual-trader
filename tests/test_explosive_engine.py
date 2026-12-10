@@ -1,4 +1,6 @@
 import unittest
+from decimal import Decimal
+from types import SimpleNamespace
 
 from virtual_trader.explosive_engine import (
     assess_explosive_entry, evaluate_explosive_exit,
@@ -60,6 +62,19 @@ class ExplosiveEntryTests(unittest.TestCase):
         rows[-2]["time"] -= 60
         result = assess_explosive_entry(rows, book())
         self.assertEqual(result["stage"], "insufficient_data")
+
+    def test_accepts_normalized_nobitex_orderbook_dataclasses(self):
+        level = lambda price, quantity: SimpleNamespace(
+            price_toman=Decimal(str(price)), quantity=Decimal(str(quantity))
+        )
+        normalized_book = SimpleNamespace(
+            bids=(level(100, 150), level(99, 100)),
+            asks=(level(101, 100), level(102, 100)),
+            spread_percent=Decimal("0.995"),
+        )
+        result = assess_explosive_entry(candles(), normalized_book)
+        self.assertEqual(result["stage"], "explosive_candidate")
+        self.assertGreater(result["orderbook_imbalance"], 1.0)
 
 
 class ExplosiveExitTests(unittest.TestCase):
