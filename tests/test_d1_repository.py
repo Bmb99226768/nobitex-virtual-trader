@@ -40,7 +40,7 @@ class FakeD1:
         self.connection = sqlite3.connect(":memory:")
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
-        for migration in ("0001_init.sql", "0002_paper_broker_persistence.sql"):
+        for migration in ("0001_init.sql", "0002_paper_broker_persistence.sql", "0003_scan_cursor.sql"):
             sql = (ROOT / "migrations" / migration).read_text(encoding="utf-8")
             self.connection.executescript(sql)
 
@@ -209,6 +209,24 @@ class D1PaperRepositoryTests(unittest.TestCase):
             restored_states = await next_repo.load_wave_states()
             self.assertEqual(restored_states["PONSIRT"]["start_price"], 12500)
             self.assertTrue(restored_states["PONSIRT"]["active"])
+        asyncio.run(run())
+
+    def test_scan_cursor_survives_restart_and_rejects_non_toman_symbols(self):
+        async def run():
+            repo = D1PaperRepository(self.db)
+            broker = await repo.load()
+            self.assertIsNone(await repo.load_scan_cursor())
+            await repo.save(
+                broker, timestamp=500, last_scanned_symbol="PONSIRT"
+            )
+            next_repo = D1PaperRepository(self.db)
+            await next_repo.load()
+            self.assertEqual(await next_repo.load_scan_cursor(), "PONSIRT")
+            with self.assertRaises(D1RepositoryError):
+                await next_repo.save(
+                    await next_repo.load(), timestamp=501,
+                    last_scanned_symbol="PONSUSDT",
+                )
         asyncio.run(run())
 
 
