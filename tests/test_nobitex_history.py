@@ -70,12 +70,10 @@ class NobitexHistoryTests(unittest.TestCase):
         first = candle(300, close=10000)
         second = candle(300, close=10100)
 
-        def fetch(symbol, resolution, count, to_timestamp):
-            return [first] if to_timestamp == 599 else [second]
-
         with self.assertRaises(HistoricalDataError):
             download_history(
-                "ABCIRT", "5", 3, fetch_page=fetch,
+                "ABCIRT", "5", 2,
+                fetch_page=lambda *args: [first, second],
                 page_size=2, end_timestamp=900,
             )
 
