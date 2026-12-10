@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import dataclass
 
 from virtual_trader.analysis_service import analyze_market_snapshot
 
@@ -15,7 +16,33 @@ def make_candles(count, interval, growth=0.001):
     return result
 
 
+@dataclass
+class MarketCandle:
+    timestamp: int
+    open_toman: float
+    high_toman: float
+    low_toman: float
+    close_toman: float
+    volume: float
+    is_closed: bool = True
+
+
 class AnalysisServiceTests(unittest.TestCase):
+    def test_accepts_typed_nobitex_candles_and_drops_open_candle(self):
+        rows = make_candles(250, 300)
+        typed = [MarketCandle(
+            int(x["time"]), x["open"], x["high"], x["low"],
+            x["close"], x["volume"], True
+        ) for x in rows]
+        typed[-1].is_closed = False
+        result = analyze_market_snapshot(
+            candles_5m=typed,
+            candles_1h=make_candles(120,3600),
+            candles_4h=make_candles(80,14400),
+        )
+        self.assertEqual(result["status"], "ok")
+        self.assertLess(result["timeframes"]["5m"]["candle_time"], rows[-1]["time"])
+
     def test_snapshot_runs_all_timeframes_and_never_authorizes_order(self):
         result=analyze_market_snapshot(
             candles_5m=make_candles(250,300),
