@@ -6,6 +6,8 @@ import json
 from decimal import Decimal
 
 from runtime.state_bridge import StateBridgeError, read_persistent_state, write_persistent_state
+from storage.d1_history_archive import D1HistoricalArchive, D1HistoryArchiveError
+from urllib.parse import parse_qs, urlsplit
 
 from market_data.cloudflare_worker import CloudflareNobitexPublicMarketData
 from market_data.nobitex_public import MarketDataError
@@ -30,6 +32,49 @@ class Default(WorkerEntrypoint):
     async def fetch(self, request):
         # Workers Request.url is absolute (scheme + host + path).
         path = request_path(request.url)
+
+        if path in {"/internal/history", "/internal/history/"}:
+            token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
+            supplied = str(request.headers.get("Authorization", "") or "")
+            expected = f"Bearer {token}" if token else ""
+            if not token or not hmac.compare_digest(supplied, expected):
+                return _json_response({"ok": False, "error": "unauthorized"}, 401)
+            database = getattr(self.env, "DB", None)
+            if database is None:
+                return _json_response({"ok": False, "error": "d1_not_configured"}, 503)
+            try:
+                archive = D1HistoricalArchive(database)
+                if request.method == "POST":
+                    payload = await request.json()
+                    if not isinstance(payload, dict):
+                        raise D1HistoryArchiveError("request body must be an object")
+                    candles = payload.get("candles")
+                    if not isinstance(candles, list) or len(candles) > 500:
+                        raise D1HistoryArchiveError("candles must contain at most 500 rows")
+                    result = await archive.store(
+                        payload.get("symbol"), payload.get("resolution"), candles,
+                        inserted_at=payload.get("inserted_at"),
+                    )
+                    return _json_response({"ok": True, **result})
+                if request.method == "GET":
+                    query = parse_qs(urlsplit(request.url).query)
+                    symbol = (query.get("symbol") or [""])[0]
+                    resolution = (query.get("resolution") or [""])[0]
+                    start = (query.get("start") or [None])[0]
+                    end = (query.get("end") or [None])[0]
+                    limit = int((query.get("limit") or ["5000"])[0])
+                    rows = await archive.read(
+                        symbol, resolution,
+                        start=int(start) if start is not None else None,
+                        end=int(end) if end is not None else None,
+                        limit=limit,
+                    )
+                    return _json_response({"ok": True, "candles": rows, "count": len(rows)})
+                return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
+            except (D1HistoryArchiveError, TypeError, ValueError) as exc:
+                return _json_response({"ok": False, "error": str(exc)}, 400)
+            except Exception:
+                return _json_response({"ok": False, "error": "history_archive_error"}, 500)
 
         if path in {"/internal/state", "/internal/state/"}:
             token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
