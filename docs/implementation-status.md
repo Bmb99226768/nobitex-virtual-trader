@@ -36,7 +36,7 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Verified
 
-- Latest verified full suite: 125 tests passed in run [48536175984](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48536175984) on 2026-12-10, including multi-market history bundle tests. The behavioral selector, read-only collector and manual workflow have been added afterward; their CI run is pending.
+- Latest verified full suite: 130 tests passed in run [48536859677](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48536859677) on 2026-12-10, including measured behavioral sample selection and the read-only collector. A manual-only GitHub Actions workflow is present to fetch a real Nobitex research artifact; it has not yet been run against the live API.
 
 - Unit suite expanded to 97 tests; run [48532283972](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48532283972) passed on 2026-12-10, including scan-cycle and state-bridge validation tests.
 
