@@ -56,7 +56,9 @@ def _stable_key(value: dict) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _decimal_text(value) -> str:
+def _legacy_default(value, fallback: str) -> str:
+    if value is None or str(value) in {"", "0", "0.0"}:
+        return fallback
     return str(value)
 
 
@@ -116,8 +118,8 @@ class D1PaperRepository:
                 "high_watermark": row.get("high_watermark_toman"),
                 "trailing_active": bool(row.get("trailing_active", 0)),
                 "explosive_partial_taken": bool(row.get("explosive_partial_taken", 0)),
-                "trade_quantity": row.get("trade_quantity") or row["quantity"],
-                "trade_entry_cost": row.get("trade_entry_cost_toman") or row["total_entry_cost_toman"],
+                "trade_quantity": _legacy_default(row.get("trade_quantity"), row["quantity"]),
+                "trade_entry_cost": _legacy_default(row.get("trade_entry_cost_toman"), row["total_entry_cost_toman"]),
                 "realized_pnl_accumulated": row.get("realized_pnl_accumulated_toman") or "0",
                 "gross_exit_accumulated": row.get("gross_exit_accumulated_toman") or "0",
                 "net_exit_accumulated": row.get("net_exit_accumulated_toman") or "0",
