@@ -78,7 +78,8 @@ def build_state_payload(state, scan_result, timestamp):
 
 def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
              batch_size=8, request_delay_seconds=0.75, now=None,
-             market_client=None, request_json=_request_json, bale_sender=_send_bale):
+             market_client=None, request_json=_request_json, bale_sender=_send_bale,
+             analysis_fn=None, wave_classifier=None):
     base = str(bridge_url or "").strip().rstrip("/")
     secret = str(bridge_token or "").strip()
     if not base.startswith("https://") or not secret:
@@ -98,6 +99,8 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         now=timestamp,
         batch_size=batch_size,
         request_delay_seconds=request_delay_seconds,
+        **({"analysis_fn": analysis_fn} if analysis_fn is not None else {}),
+        **({"wave_classifier": wave_classifier} if wave_classifier is not None else {}),
     )
     # Deliver alerts before committing their cooldown state. If delivery fails,
     # restore that symbol's previous state so the next cycle can retry it.
