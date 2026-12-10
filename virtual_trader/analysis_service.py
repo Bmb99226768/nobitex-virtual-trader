@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from .fast_momentum import analyze_fast_momentum
 from .explosive_engine import assess_explosive_entry
+from .strategy import score_explosive_opportunity
 from .intraday_engine import (
     aggregate_candles,
     analyze_price_wave,
@@ -55,6 +56,7 @@ def analyze_market_snapshot(
     candles_4h,
     live_price=None,
     order_book=None,
+    day_change_percent=None,
 ):
     """Analyze one RLS market snapshot across 5m/15m/1h/4h and 24-96h.
 
@@ -76,6 +78,14 @@ def analyze_market_snapshot(
     )
     long_wave = analyze_long_term_wave(rows_1h)
     explosive = assess_explosive_entry(rows_5m, order_book)
+    explosive_opportunity = score_explosive_opportunity(
+        symbol="UNKNOWNIRT", price_toman=live_price,
+        day_change_percent=day_change_percent,
+        explosive_assessment=explosive, order_book=order_book,
+    ) if live_price is not None and day_change_percent is not None else {
+        "stage": "watch", "entry_authorized": False,
+        "reasons": ["قیمت زنده و تغییر روزانه برای ارزیابی فرصت انفجاری لازم است"],
+    }
 
     setup = evaluate_early_setup(
         five,
@@ -98,6 +108,7 @@ def analyze_market_snapshot(
         "short_wave": short_wave,
         "long_wave": long_wave,
         "explosive_momentum": explosive,
+        "explosive_opportunity": explosive_opportunity,
         "setup": setup,
         "order_authorized": False,
     }
