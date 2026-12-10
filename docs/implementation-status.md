@@ -26,6 +26,8 @@ This document distinguishes implemented code from live-runtime integration.
 - D1 paper-broker repository adapter: restores the complete broker state and persists portfolio, open positions, stop/explosive flags, orders, fills, completed trades and stateful early-wave alert records. Multi-table saves use D1 atomic batches with an optimistic-version CHECK guard; stale concurrent writers roll back. Orders are upserted only when changed, and fills/trades are deduplicated by stable hashes.
 - D1 adapter tests apply both migrations to SQLite and verify restart restoration, partial-exit aggregation, stop-state persistence, wave-alert state recovery, duplicate prevention and stale-writer rollback.
 
+- Bounded scan-cycle orchestration in `runtime/scan_cycle.py`: market-universe fetch, persisted-cursor rotation, open-position priority, sequential 5m/1h/4h candle and order-book reads, ordinary/explosive opportunity analysis, stateful wave classification, per-market failure isolation, and returned persistence payload. It intentionally performs no paper orders until risk/fee parameters are finalized.
+
 ## Verified
 
 - Public Nobitex API read-only smoke tests previously succeeded for eligible RLS markets, 5m/15m/1h/4h candles and order book.
