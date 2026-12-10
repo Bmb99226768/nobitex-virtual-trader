@@ -6,6 +6,7 @@ network, account, wallet, order-placement, persistence, or notification access.
 from __future__ import annotations
 
 from .fast_momentum import analyze_fast_momentum
+from .explosive_engine import assess_explosive_entry
 from .intraday_engine import (
     aggregate_candles,
     analyze_price_wave,
@@ -53,6 +54,7 @@ def analyze_market_snapshot(
     candles_1h,
     candles_4h,
     live_price=None,
+    order_book=None,
 ):
     """Analyze one RLS market snapshot across 5m/15m/1h/4h and 24-96h.
 
@@ -73,6 +75,7 @@ def analyze_market_snapshot(
         rows_5m, live_price=live_price
     )
     long_wave = analyze_long_term_wave(rows_1h)
+    explosive = assess_explosive_entry(rows_5m, order_book)
 
     setup = evaluate_early_setup(
         five,
@@ -94,6 +97,7 @@ def analyze_market_snapshot(
         },
         "short_wave": short_wave,
         "long_wave": long_wave,
+        "explosive_momentum": explosive,
         "setup": setup,
         "order_authorized": False,
     }
