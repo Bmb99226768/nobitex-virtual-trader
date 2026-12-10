@@ -82,6 +82,32 @@ class PositionManagerTests(unittest.TestCase):
         self.assertEqual(result["status"], "exit_filled")
         self.assertNotIn("BTCIRT", self.broker.positions)
 
+    def test_stop_trigger_remains_latched_after_partial_fill_and_price_bounce(self):
+        position = self.broker.positions["BTCIRT"]
+        position.stop_price = Decimal("100")
+        shallow = {
+            "bids": [[99, 1]],
+            "asks": [[101, 100]],
+        }
+        first = supervise_position(
+            self.broker, "BTCIRT", current_price=95, atr=2,
+            support_price=105, confirmed_swing_low=106,
+            order_book=shallow, fee_rate=0, timestamp=7, config=self.config,
+        )
+        self.assertTrue(self.broker.positions["BTCIRT"].stop_exit_triggered)
+        self.assertEqual(first["exit_order"]["status"], "partially_filled")
+        deep = {
+            "bids": [[120, 100], [119, 100]],
+            "asks": [[121, 100], [122, 100]],
+        }
+        second = supervise_position(
+            self.broker, "BTCIRT", current_price=120, atr=2,
+            support_price=105, confirmed_swing_low=106,
+            order_book=deep, fee_rate=0, timestamp=8, config=self.config,
+        )
+        self.assertEqual(second["status"], "exit_submitted")
+        self.assertNotIn("BTCIRT", self.broker.positions)
+
 
 if __name__ == "__main__":
     unittest.main()
