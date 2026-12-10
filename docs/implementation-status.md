@@ -36,7 +36,7 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Verified
 
-- Latest full suite: 108 tests passed in run [48534079535](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48534079535) on 2026-12-10.
+- Latest full suite: 117 tests passed in run [48535013644](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48535013644) on 2026-12-10, including nine new historical-data pagination and validation tests.
 
 - Unit suite expanded to 97 tests; run [48532283972](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48532283972) passed on 2026-12-10, including scan-cycle and state-bridge validation tests.
 
