@@ -74,6 +74,8 @@ def run_scan_cycle(
     )
 
     results, alerts, failures = [], [], []
+    priority_set = {str(symbol).upper() for symbol in open_positions}
+    successful_cursor = last_scanned_symbol
     request_count = 0
 
     def request(call, *args, **kwargs):
@@ -130,6 +132,8 @@ def run_scan_cycle(
                 "wave_state": states[symbol],
                 "analysis": analysis,
             })
+            if symbol not in priority_set:
+                successful_cursor = symbol
         except Exception as exc:
             failures.append({
                 "symbol": symbol,
@@ -144,7 +148,9 @@ def run_scan_cycle(
         "scanned_market_count": len(results),
         "failed_market_count": len(failures),
         "request_count": request_count + 1,  # include the market-stats request
-        "last_scanned_symbol": next_cursor,
+        # Do not advance beyond a market whose data fetch/analysis failed.
+        # Priority-only scans do not disturb the fair-rotation cursor.
+        "last_scanned_symbol": successful_cursor,
         "results": results,
         "alerts": alerts,
         "failures": failures,
