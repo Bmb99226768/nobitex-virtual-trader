@@ -45,7 +45,10 @@ def download_market_bundle(
             end_timestamp=end_timestamp,
         )
     starts = [data.candles[0]["time"] for data in datasets.values() if data.candles]
-    ends = [\n        data.candles[-1]["time"] + INTERVAL_SECONDS[resolution]\n        for resolution, data in datasets.items() if data.candles\n    ]
+    ends = [
+        data.candles[-1]["time"] + INTERVAL_SECONDS[resolution]
+        for resolution, data in datasets.items() if data.candles
+    ]
     common_start = max(starts) if len(starts) == len(required) else None
     common_end = min(ends) if len(ends) == len(required) else None
     overlaps = common_start is not None and common_end is not None and common_start <= common_end
