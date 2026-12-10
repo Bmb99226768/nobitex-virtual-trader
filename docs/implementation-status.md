@@ -10,6 +10,8 @@ This document distinguishes implemented code from live-runtime integration.
 - Multi-timeframe analysis service for 5m, derived complete 15m, 1h and 4h.
 - Closed-hour 24h/48h/72h/96h cumulative return measurements with start/end time and price.
 - Fast early-momentum analysis over contiguous closed 5m candles: 5m/10m/15m/30m/60m returns, relative volume, candle close location and acceleration. An early impulse requires a short-window price threshold plus at least one independent corroborating signal; it is not a buy signal.
+- Dedicated explosive-momentum engine, separate from ordinary trend scoring: 5m/10m/15m/30m/60m and 2h/3h returns, 60m breakout, volume expansion, top-five order-book bid/ask notional imbalance and spread gate. It marks an already extended 2h/3h move as late rather than chasing it.
+- Explosive-position exit evaluator: protects gains after a strong run, can request a 25% partial profit take, and evaluates peak giveback plus multiple short-term reversal signals before recommending full exit. This is a decision module, not yet wired to scheduled position supervision or broker orchestration.
 - Stateful wave alerts distinguish early wave start from acceleration after an already extended move (for example, >=12% over 2h or >=10% over 1h), strengthening, weakening, invalidation and entry-candidate events. Caller must persist returned state to suppress repeats across restarts.
 - Multi-timeframe opportunity scoring and hard gates for IRT quote, allowed price range, daily extension, spread and analysis readiness.
 - Pure risk sizing with fees/slippage and ATR/support initial stop plus monotonic trailing-stop calculations.
@@ -22,7 +24,7 @@ This document distinguishes implemented code from live-runtime integration.
 ## Verified
 
 - Public Nobitex API read-only smoke tests previously succeeded for eligible RLS markets, 5m/15m/1h/4h candles and order book.
-- GitHub Actions unit suite on this branch: 64 tests passed in the latest verified run (2026-12-10).
+- GitHub Actions unit suite on this branch: 72 tests passed in the latest verified run (2026-12-10).
 - No real order endpoint or account credential exists in the paper broker.
 - No changes were made to the previous private or public scanner repositories or to this repository's `main` branch.
 
@@ -35,7 +37,7 @@ This document distinguishes implemented code from live-runtime integration.
 - Bale credentials/chat ID are not configured or tested against a real chat.
 - Five-day report scheduling is not connected.
 - Cron triggers, D1 binding, secrets and Cloudflare Worker runtime deployment are not configured or verified.
-- Historical Nobitex-only backtesting/calibration of fast-wave thresholds, entry score and trailing-stop parameters remains required. The fast-wave thresholds are initial heuristics, not yet validated against UOMA or a broad sample of rapid movers.
+- Historical Nobitex-only backtesting/calibration of fast-wave and explosive-momentum thresholds, partial-exit sizing and trailing parameters remains required. These are initial heuristics, not validated against UOMA or a broad sample of rapid movers.
 - The risk budget per position and daily loss limit remain configurable/unconfirmed; no unapproved risk percentage is silently assumed.
 
 ## Safety boundary
