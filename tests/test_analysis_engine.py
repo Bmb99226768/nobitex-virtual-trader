@@ -28,8 +28,9 @@ class PortedAnalysisTests(unittest.TestCase):
 
     def test_aggregate_requires_complete_five_minute_bucket(self):
         rows=candles(6)
-        self.assertEqual(len(aggregate_candles(rows[:3],900)),0)
-        self.assertEqual(len(aggregate_candles(rows[:3]+rows[3:6],900)),2)
+        self.assertEqual(len(aggregate_candles(rows[:2],900)),0)
+        self.assertEqual(len(aggregate_candles(rows[:3],900)),1)
+        self.assertEqual(len(aggregate_candles(rows[:6],900)),2)
 
     def test_features_are_computed_from_closed_contiguous_candles(self):
         result=calculate_features(candles(100),expected_interval_seconds=300)
