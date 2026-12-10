@@ -31,6 +31,8 @@ class HistoricalDataset:
     pages_fetched: int
     missing_intervals: tuple[tuple[int, int], ...]
     complete: bool
+    page_diagnostics: tuple[dict, ...] = ()
+    termination_reason: str = "unknown"
 
 
 def _value(candle, name):
@@ -113,9 +115,9 @@ def download_history(
 ) -> HistoricalDataset:
     """Download newest closed candles by paging backwards with UDF `to`.
 
-    fetch_page receives (symbol, resolution, page_size, to_timestamp). Each
-    subsequent page ends one second before the oldest timestamp in the prior
-    page. Overlap is deduplicated only when the OHLCV values agree exactly.
+    Every request is recorded in page_diagnostics. A short dataset is returned
+    as incomplete with an explicit termination reason; missing candles are
+    never synthesized.
     """
     normalized_symbol = str(symbol).strip().upper()
     if not normalized_symbol.endswith("IRT") or not normalized_symbol[:-3].isalnum():
@@ -134,10 +136,20 @@ def download_history(
     by_time = {}
     page_end = end_timestamp
     pages = 0
+    diagnostics = []
+    termination_reason = "target_reached"
     while len(by_time) < target_count and pages < max_pages:
+        requested_to = page_end
         raw_page = tuple(fetch_page(normalized_symbol, resolution, page_size, page_end) or ())
         pages += 1
         if not raw_page:
+            termination_reason = "api_returned_empty_page"
+            diagnostics.append({
+                "page": pages, "requested_to": requested_to, "raw_count": 0,
+                "closed_eligible_count": 0, "new_unique_count": 0,
+                "oldest_timestamp": None, "newest_timestamp": None,
+                "next_to": None, "result": "empty_page",
+            })
             break
         page_rows = []
         for raw in raw_page:
@@ -145,18 +157,42 @@ def download_history(
             if row is not None and row["time"] <= page_end:
                 page_rows.append(row)
         if not page_rows:
+            termination_reason = "page_had_no_closed_eligible_candles"
+            diagnostics.append({
+                "page": pages, "requested_to": requested_to,
+                "raw_count": len(raw_page), "closed_eligible_count": 0,
+                "new_unique_count": 0, "oldest_timestamp": None,
+                "newest_timestamp": None, "next_to": None,
+                "result": "no_closed_eligible_candles",
+            })
             break
+        new_unique = 0
         for row in page_rows:
             timestamp = row["time"]
             existing = by_time.get(timestamp)
             if existing is not None and existing != row:
                 raise HistoricalDataError(f"Conflicting duplicate candle at {timestamp}")
+            if existing is None:
+                new_unique += 1
             by_time[timestamp] = row
         oldest = min(row["time"] for row in page_rows)
+        newest = max(row["time"] for row in page_rows)
         next_end = oldest - 1
+        diagnostics.append({
+            "page": pages, "requested_to": requested_to,
+            "raw_count": len(raw_page), "closed_eligible_count": len(page_rows),
+            "new_unique_count": new_unique, "oldest_timestamp": oldest,
+            "newest_timestamp": newest, "next_to": next_end,
+            "result": "data",
+        })
         if next_end >= page_end:
             raise HistoricalDataError("Historical pagination made no backward progress")
         page_end = next_end
+
+    if len(by_time) >= target_count:
+        termination_reason = "target_reached"
+    elif pages >= max_pages:
+        termination_reason = "maximum_page_limit_reached"
 
     ordered = tuple(by_time[key] for key in sorted(by_time)[-target_count:])
     gaps = find_missing_intervals(ordered, resolution)
@@ -168,4 +204,6 @@ def download_history(
         pages_fetched=pages,
         missing_intervals=gaps,
         complete=len(ordered) >= target_count and not gaps,
+        page_diagnostics=tuple(diagnostics),
+        termination_reason=termination_reason,
     )
