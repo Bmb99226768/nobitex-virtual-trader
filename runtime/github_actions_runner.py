@@ -99,14 +99,11 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         batch_size=batch_size,
         request_delay_seconds=request_delay_seconds,
     )
-    payload = build_state_payload(state, scan, timestamp)
-    saved = request_json(f"{base}/internal/state", method="POST",
-                         token=secret, payload=payload)
-    if saved.get("saved") is not True:
-        raise RunnerError("Cloudflare did not confirm durable state save")
-
+    # Deliver alerts before committing their cooldown state. If delivery fails,
+    # restore that symbol's previous state so the next cycle can retry it.
     sent = 0
     failed = 0
+    retry_symbols = set()
     for alert in scan["alerts"]:
         message = alert.get("message") or ""
         if not message:
@@ -116,6 +113,20 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
             sent += 1
         else:
             failed += 1
+            retry_symbols.add(str(alert.get("symbol", "")).upper())
+
+    for symbol in retry_symbols:
+        previous = (state.get("wave_states") or {}).get(symbol)
+        if previous is None:
+            scan["wave_states"].pop(symbol, None)
+        else:
+            scan["wave_states"][symbol] = previous
+
+    payload = build_state_payload(state, scan, timestamp)
+    saved = request_json(f"{base}/internal/state", method="POST",
+                         token=secret, payload=payload)
+    if saved.get("saved") is not True:
+        raise RunnerError("Cloudflare did not confirm durable state save")
 
     summary = {
         "ok": True,
