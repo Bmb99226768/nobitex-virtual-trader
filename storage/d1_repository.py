@@ -73,6 +73,7 @@ class D1PaperRepository:
         self._known_orders: dict[str, dict] = {}
         self._known_fill_keys: set[str] = set()
         self._known_trade_keys: set[str] = set()
+        self._known_wave_states: dict[str, dict] = {}
 
     async def _first(self, sql: str, *params):
         statement = self.db.prepare(sql)
@@ -96,6 +97,7 @@ class D1PaperRepository:
             self._known_orders = {}
             self._known_fill_keys = set()
             self._known_trade_keys = set()
+            self._known_wave_states = {}
             return PaperBroker()
 
         positions_rows = await self._all(
@@ -184,8 +186,25 @@ class D1PaperRepository:
         except Exception as exc:
             raise D1RepositoryError("Persisted paper portfolio is invalid") from exc
 
+    async def load_wave_states(self) -> dict[str, dict]:
+        rows = await self._all(
+            "SELECT symbol, state_json FROM wave_states ORDER BY symbol"
+        )
+        states = {}
+        for row in rows:
+            try:
+                value = json.loads(row["state_json"])
+            except (TypeError, json.JSONDecodeError) as exc:
+                raise D1RepositoryError("Persisted wave state is invalid JSON") from exc
+            if not isinstance(value, dict):
+                raise D1RepositoryError("Persisted wave state must be a JSON object")
+            states[row["symbol"]] = value
+        self._known_wave_states = {key: dict(value) for key, value in states.items()}
+        return states
+
     async def save(self, broker: PaperBroker, *, timestamp: int,
-                   event_type: str = "paper_state_saved") -> int:
+                   event_type: str = "paper_state_saved",
+                   wave_states: dict[str, dict] | None = None) -> int:
         if self.version is None:
             raise D1RepositoryError("Call load() before save()")
         expected_version = self.version
@@ -314,10 +333,27 @@ class D1PaperRepository:
                 trade.get("exit_fees_toman", "0"), int(trade.get("partial_exit_count", 0)), key,
             ))
 
+        changed_wave_states = []
+        for symbol, state in (wave_states or {}).items():
+            if not isinstance(symbol, str) or not symbol.endswith("IRT") or not isinstance(state, dict):
+                raise D1RepositoryError("Wave states must be IRT symbol-to-object mappings")
+            if self._known_wave_states.get(symbol) != state:
+                changed_wave_states.append((symbol, state))
+        for symbol, state in changed_wave_states:
+            statements.append(self.db.prepare(
+                "INSERT INTO wave_states (symbol, state_json, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(symbol) DO UPDATE SET state_json=excluded.state_json, "
+                "updated_at=excluded.updated_at"
+            ).bind(
+                symbol, json.dumps(state, ensure_ascii=False, separators=(",", ":")),
+                int(timestamp),
+            ))
+
         event_payload = {
             "version": next_version, "cash_toman": snapshot["cash"],
             "open_positions": len(positions), "orders": len(changed_orders),
             "new_fills": len(new_fill_keys), "new_closed_trades": len(new_trade_keys),
+            "wave_states_updated": len(changed_wave_states),
         }
         statements.append(self.db.prepare(
             "INSERT INTO runtime_events (event_type, symbol, payload_json, created_at) "
@@ -336,4 +372,6 @@ class D1PaperRepository:
         self._known_orders = {order["id"]: dict(order) for order in orders}
         self._known_fill_keys.update(new_fill_keys)
         self._known_trade_keys.update(new_trade_keys)
+        for symbol, state in changed_wave_states:
+            self._known_wave_states[symbol] = dict(state)
         return self.version
