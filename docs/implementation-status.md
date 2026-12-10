@@ -34,7 +34,7 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Verified
 
-- Latest runner/notification retry test suite: 102 tests passed in run [48533085776](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48533085776) on 2026-12-10.
+- Latest runner/notification retry and scan-cursor regression suite: 103 tests passed in run [48533341019](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48533341019) on 2026-12-10.
 
 - Unit suite expanded to 97 tests; run [48532283972](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48532283972) passed on 2026-12-10, including scan-cycle and state-bridge validation tests.
 
@@ -50,7 +50,7 @@ This document distinguishes implemented code from live-runtime integration.
 - Manual runner workflow is present at `.github/workflows/virtual-trader-cycle.yml`; it requires private Cloudflare bridge secrets and is not scheduled. Setup prerequisites are documented in `docs/github-actions-runner.md`.
 
 - The D1 repository adapter is implemented but not yet wired into the Worker cycle. No live D1 database ID/binding has been configured, and the two migrations have not been applied to the user's remote Cloudflare database. The adapter's tests use SQLite semantics; a live Cloudflare D1 binding test remains necessary.
-- The bounded market-rotation selector, position-first scan orchestration and D1 cursor are now connected in a testable cycle. The production runner, durable bridge invocation, rate-limit tuning and live scheduled execution remain unfinished. The cursor advances only past successfully analyzed non-priority markets.
+- The bounded market-rotation selector, position-first scan orchestration and D1 cursor are now connected in a testable cycle. The production runner, durable bridge invocation, rate-limit tuning and live scheduled execution remain unfinished. The cursor advances only through the contiguous successful prefix of non-priority markets; a failed symbol is not skipped even when later symbols in the same batch succeed.
 - Limit-order lifecycle (resting, expiry, cancellation and conservative queue assumptions) is not yet implemented. Current broker supports order-book market execution and partial fills.
 - Position-level partial exits are aggregated by the broker and restored through the D1 adapter. A live Cloudflare restart/recovery test is still outstanding.
 - Bale credentials/chat ID are not configured or tested against a real chat.
