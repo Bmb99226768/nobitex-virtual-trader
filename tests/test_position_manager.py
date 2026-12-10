@@ -22,13 +22,13 @@ class PositionManagerTests(unittest.TestCase):
 
     def test_initial_stop_is_created_and_never_moves_down(self):
         result = supervise_position(
-            self.broker, "BTCIRT", current_price=111, atr=2,
+            self.broker, "BTCIRT", current_price=115, atr=2,
             support_price=105, confirmed_swing_low=106,
             order_book=book(), fee_rate=0, timestamp=2, config=self.config)
         self.assertEqual(result["status"], "holding")
         old_stop = Decimal(result["stop_price"])
         result2 = supervise_position(
-            self.broker, "BTCIRT", current_price=112, atr=2,
+            self.broker, "BTCIRT", current_price=116, atr=2,
             support_price=105, confirmed_swing_low=107,
             order_book=book(), fee_rate=0, timestamp=3, config=self.config)
         self.assertGreaterEqual(Decimal(result2["stop_price"]), old_stop)
