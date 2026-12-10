@@ -96,8 +96,11 @@ def collect_sample(
                     timeframe: {
                         "resolution": data.resolution,
                         "requested_count": data.requested_count,
+                        "received_count": len(data.candles),
                         "pages_fetched": data.pages_fetched,
                         "complete": data.complete,
+                        "termination_reason": data.termination_reason,
+                        "page_diagnostics": list(data.page_diagnostics),
                         "missing_intervals": data.missing_intervals,
                         "candles": list(data.candles),
                     }
@@ -120,6 +123,11 @@ def collect_sample(
             "count_per_behavior_group": count_per_group,
             "target_counts": target_counts,
             "request_delay_seconds": request_delay,
+            "selection_interpretation": (
+                "Behavior groups are relative rankings within the measured "
+                "candidate pool, not proof that each selected market meets an "
+                "absolute trend or volatility threshold."
+            ),
             "real_orders_submitted": 0,
         },
         "selection": selected,
@@ -153,13 +161,24 @@ def main():
         encoding="utf-8",
     )
     complete = sum(1 for item in result["markets"].values() if item["complete"])
+    coverage = {
+        symbol: {
+            timeframe: {
+                "received": len(dataset["candles"]),
+                "requested": dataset["requested_count"],
+                "complete": dataset["complete"],
+                "stop_reason": dataset["termination_reason"],
+            }
+            for timeframe, dataset in market["timeframes"].items()
+        }
+        for symbol, market in result["markets"].items()
+    }
     print(json.dumps({
         "output": str(args.output),
-        "selected_markets": len(result["selection"]["high_volatility"])
-            + len(result["selection"]["directional_trend"])
-            + len(result["selection"]["quiet_range"]),
+        "selected_markets": sum(len(group) for group in result["selection"].values()),
         "downloaded_markets": len(result["markets"]),
         "complete_markets": complete,
+        "coverage": coverage,
         "candidate_errors": result["candidate_errors"],
         "history_errors": result["history_errors"],
         "real_orders_submitted": 0,
