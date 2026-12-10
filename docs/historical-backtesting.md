@@ -15,7 +15,7 @@ harness. It does not fetch data, connect to accounts, or submit orders.
   configured slippage and fees; this is marked as end-of-data liquidation.
 - The harness supports IRT symbols only and reports no real orders submitted.
 
-## Calibration limits
+## Nobitex dataset collection\n\nThe read-only public client supports an explicit historical `to` cutoff, and `research/nobitex_history.py` provides bounded pagination and data-quality checks. See [Nobitex historical data collection](nobitex-historical-data.md). This collector has unit tests, but live multi-page API behavior and per-symbol coverage still need verification.\n\n## Calibration limits
 
 This harness is infrastructure, not evidence that a strategy is profitable.
 A useful Nobitex backtest still needs a reliable historical dataset, realistic
