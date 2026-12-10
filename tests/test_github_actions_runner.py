@@ -44,6 +44,34 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaises(RunnerError):
             run_once(bridge_url="http://example.test", bridge_token="secret")
 
+    def test_failed_bale_alert_restores_previous_wave_state_for_retry(self):
+        calls = []
+        broker = PaperBroker()
+        previous = {"active": False, "last_alert_time": 0}
+        state = {"ok": True, "version": 2, "broker_snapshot": broker.snapshot(),
+                 "wave_states": {"AAAIRT": previous}, "last_scanned_symbol": None}
+
+        def request_json(url, *, method="GET", token, payload=None, timeout=20):
+            calls.append((method, payload))
+            if method == "GET":
+                return state
+            self.assertEqual(payload["wave_states"]["AAAIRT"], previous)
+            return {"ok": True, "saved": True, "version": 3}
+
+        def wave_classifier(symbol, analysis, previous_state=None, *, now):
+            return {"state": {"active": True, "last_alert_time": now},
+                    "alert": {"type": "wave_start", "message": "آغاز موج"}}
+
+        result = run_once(
+            bridge_url="https://worker.example", bridge_token="secret",
+            batch_size=1, request_delay_seconds=0, now=123,
+            market_client=FakeMarketClient(), request_json=request_json,
+            bale_sender=lambda *args, **kwargs: {"sent": False},
+            analysis_fn=fake_analysis, wave_classifier=wave_classifier,
+        )
+        self.assertEqual(result["alerts_failed"], 1)
+        self.assertEqual(calls[-1][1]["wave_states"]["AAAIRT"], previous)
+
     def test_gets_state_scans_and_saves_before_returning(self):
         calls = []
         broker = PaperBroker()
