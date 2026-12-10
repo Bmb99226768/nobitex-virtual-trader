@@ -1,5 +1,5 @@
 import unittest
-from virtual_trader.strategy import score_opportunity
+from virtual_trader.strategy import score_opportunity, score_explosive_opportunity
 
 
 def frame(structure="uptrend"):
@@ -44,6 +44,37 @@ class StrategyTests(unittest.TestCase):
         result = score_opportunity(
             symbol="BTCIRT", price_toman=50000, day_change_percent=11,
             analysis=snapshot(), order_book={"spread_percent": 0.3})
+        self.assertEqual(result["stage"], "rejected")
+
+    def test_fresh_explosive_setup_can_bypass_ordinary_daily_chase_gate(self):
+        result = score_explosive_opportunity(
+            symbol="PONSIRT", price_toman=25000, day_change_percent=48,
+            explosive_assessment={"stage": "explosive_candidate", "score": 4},
+            order_book={"spread_percent": 0.6},
+        )
+        self.assertEqual(result["stage"], "explosive_entry_candidate")
+        self.assertFalse(result["entry_authorized"])
+
+    def test_late_explosive_move_is_rejected_even_with_daily_change(self):
+        result = score_explosive_opportunity(
+            symbol="PONSIRT", price_toman=25000, day_change_percent=48,
+            explosive_assessment={"stage": "late_move", "score": 5},
+            order_book={"spread_percent": 0.6},
+        )
+        self.assertEqual(result["stage"], "rejected")
+
+    def test_explosive_strategy_keeps_price_and_spread_hard_limits(self):
+        result = score_explosive_opportunity(
+            symbol="PONSIRT", price_toman=800, day_change_percent=5,
+            explosive_assessment={"stage": "explosive_candidate"},
+            order_book={"spread_percent": 0.6},
+        )
+        self.assertEqual(result["stage"], "rejected")
+        result = score_explosive_opportunity(
+            symbol="PONSIRT", price_toman=25000, day_change_percent=5,
+            explosive_assessment={"stage": "explosive_candidate"},
+            order_book={"spread_percent": 2.0},
+        )
         self.assertEqual(result["stage"], "rejected")
 
 
