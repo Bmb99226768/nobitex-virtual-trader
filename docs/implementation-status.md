@@ -21,21 +21,22 @@ This document distinguishes implemented code from live-runtime integration.
 - Position supervision that advances the stop and requests simulated exits using bid depth.
 - Persian five-day report formatter.
 - Async Bale text sender using Worker Fetch and externally supplied secrets.
-- D1 schema migrations for portfolio, positions, orders, fills, closed trades, wave states and runtime events.
+- D1 schema migrations for portfolio, positions, orders, fills, closed trades, wave states, runtime events and a persistent market-rotation cursor.
+- Bounded fair-rotation selector prioritizes currently open positions and advances through eligible IRT markets without repeatedly scanning the same leading symbols.
 - D1 paper-broker repository adapter: restores the complete broker state and persists portfolio, open positions, stop/explosive flags, orders, fills, completed trades and stateful early-wave alert records. Multi-table saves use D1 atomic batches with an optimistic-version CHECK guard; stale concurrent writers roll back. Orders are upserted only when changed, and fills/trades are deduplicated by stable hashes.
 - D1 adapter tests apply both migrations to SQLite and verify restart restoration, partial-exit aggregation, stop-state persistence, wave-alert state recovery, duplicate prevention and stale-writer rollback.
 
 ## Verified
 
 - Public Nobitex API read-only smoke tests previously succeeded for eligible RLS markets, 5m/15m/1h/4h candles and order book.
-- GitHub Actions unit suite on this branch: 87 tests passed in run [48530458501](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48530458501) (2026-12-10), commit `a80296e5761b12e416fa15f1216d51f102613c88`).
+- GitHub Actions unit suite on this branch: 91 tests passed in run [48530705562](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48530705562) (2026-12-10), commit `204bbf21db69ba1a22cb2cdbd8c74a0fe97868d8`).
 - No real order endpoint or account credential exists in the paper broker.
 - No changes were made to the previous private or public scanner repositories or to this repository's `main` branch.
 
 ## Not complete / not yet verified
 
 - The D1 repository adapter is implemented but not yet wired into the Worker cycle. No live D1 database ID/binding has been configured, and the two migrations have not been applied to the user's remote Cloudflare database. The adapter's tests use SQLite semantics; a live Cloudflare D1 binding test remains necessary.
-- The full scheduled market-universe scan and concurrency/rate-limit orchestration are not yet connected to the analysis and strategy modules.
+- The bounded market-rotation selector and D1 cursor are implemented, but the live scheduled market-universe scan, rate-limit budgeting and position-first cycle orchestration are not yet connected to the analysis and strategy modules.
 - Limit-order lifecycle (resting, expiry, cancellation and conservative queue assumptions) is not yet implemented. Current broker supports order-book market execution and partial fills.
 - Position-level partial exits are aggregated by the broker and restored through the D1 adapter. A live Cloudflare restart/recovery test is still outstanding.
 - Bale credentials/chat ID are not configured or tested against a real chat.
