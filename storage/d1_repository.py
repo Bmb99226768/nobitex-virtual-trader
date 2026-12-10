@@ -68,6 +68,9 @@ class D1PaperRepository:
             raise D1RepositoryError("D1 binding is not configured")
         self.db = database
         self.version: int | None = None
+        self._known_orders: dict[str, dict] = {}
+        self._known_fill_keys: set[str] = set()
+        self._known_trade_keys: set[str] = set()
 
     async def _first(self, sql: str, *params):
         statement = self.db.prepare(sql)
@@ -88,6 +91,9 @@ class D1PaperRepository:
         )
         if not portfolio:
             self.version = 0
+            self._known_orders = {}
+            self._known_fill_keys = set()
+            self._known_trade_keys = set()
             return PaperBroker()
 
         positions_rows = await self._all(
@@ -168,6 +174,9 @@ class D1PaperRepository:
             "closed_trades": closed_trades,
         }
         self.version = int(portfolio["version"])
+        self._known_orders = {key: dict(value) for key, value in orders.items()}
+        self._known_fill_keys = {_stable_key(value) for value in fills}
+        self._known_trade_keys = {_stable_key(value) for value in closed_trades}
         try:
             return PaperBroker.restore(snapshot)
         except Exception as exc:
@@ -249,7 +258,11 @@ class D1PaperRepository:
                 int(p.get("partial_exit_count", 0)), int(bool(p.get("stop_exit_triggered"))),
             ))
 
-        for order in orders:
+        changed_orders = [
+            order for order in orders
+            if self._known_orders.get(order["id"]) != order
+        ]
+        for order in changed_orders:
             statements.append(self.db.prepare(
                 "INSERT INTO orders (id, symbol, side, order_type, limit_price_toman, "
                 "requested_quantity, filled_quantity, average_fill_price_toman, fees_toman, "
@@ -263,8 +276,12 @@ class D1PaperRepository:
                 order["fees_toman"], order["status"], int(order["created_at"]), int(timestamp),
             ))
 
+        new_fill_keys = set()
         for fill in fills:
             key = _stable_key(fill)
+            if key in self._known_fill_keys:
+                continue
+            new_fill_keys.add(key)
             statements.append(self.db.prepare(
                 "INSERT OR IGNORE INTO fills "
                 "(order_id, symbol, side, quantity, price_toman, notional_toman, "
@@ -276,8 +293,12 @@ class D1PaperRepository:
                 fill.get("slippage_percent"), int(fill["timestamp"]), key,
             ))
 
+        new_trade_keys = set()
         for trade in trades:
             key = _stable_key(trade)
+            if key in self._known_trade_keys:
+                continue
+            new_trade_keys.add(key)
             statements.append(self.db.prepare(
                 "INSERT OR IGNORE INTO closed_trades "
                 "(symbol, quantity, gross_proceeds_toman, net_proceeds_toman, "
@@ -293,8 +314,8 @@ class D1PaperRepository:
 
         event_payload = {
             "version": next_version, "cash_toman": snapshot["cash"],
-            "open_positions": len(positions), "orders": len(orders),
-            "fills": len(fills), "closed_trades": len(trades),
+            "open_positions": len(positions), "orders": len(changed_orders),
+            "new_fills": len(new_fill_keys), "new_closed_trades": len(new_trade_keys),
         }
         statements.append(self.db.prepare(
             "INSERT INTO runtime_events (event_type, symbol, payload_json, created_at) "
@@ -310,4 +331,7 @@ class D1PaperRepository:
                 "D1 atomic save failed; portfolio version was not advanced"
             ) from exc
         self.version = next_version
+        self._known_orders = {order["id"]: dict(order) for order in orders}
+        self._known_fill_keys.update(new_fill_keys)
+        self._known_trade_keys.update(new_trade_keys)
         return self.version
