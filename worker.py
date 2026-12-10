@@ -1,8 +1,11 @@
 """Minimal read-only Cloudflare Worker smoke test for Nobitex public data."""
 from __future__ import annotations
 
+import hmac
 import json
 from decimal import Decimal
+
+from runtime.state_bridge import StateBridgeError, read_persistent_state, write_persistent_state
 
 from market_data.cloudflare_worker import CloudflareNobitexPublicMarketData
 from market_data.nobitex_public import MarketDataError
@@ -25,11 +28,36 @@ def _number(value: Decimal) -> str:
 
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
+        # Workers Request.url is absolute (scheme + host + path).
+        path = request_path(request.url)
+
+        if path in {"/internal/state", "/internal/state/"}:
+            token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
+            supplied = str(request.headers.get("Authorization", "") or "")
+            expected = f"Bearer {token}" if token else ""
+            if not token or not hmac.compare_digest(supplied, expected):
+                return _json_response({"ok": False, "error": "unauthorized"}, 401)
+            database = getattr(self.env, "DB", None)
+            if database is None:
+                return _json_response({"ok": False, "error": "d1_not_configured"}, 503)
+            try:
+                if request.method == "GET":
+                    state = await read_persistent_state(database)
+                    return _json_response({"ok": True, **state})
+                if request.method == "POST":
+                    payload = await request.json()
+                    result = await write_persistent_state(database, payload)
+                    status = 409 if result.get("conflict") else 200
+                    return _json_response({"ok": not result.get("conflict"), **result}, status)
+                return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
+            except StateBridgeError as exc:
+                return _json_response({"ok": False, "error": str(exc)}, 400)
+            except Exception:
+                return _json_response({"ok": False, "error": "state_bridge_error"}, 500)
+
         if request.method != "GET":
             return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
 
-        # Workers Request.url is absolute (scheme + host + path).
-        path = request_path(request.url)
         if path not in {"/", "/smoke"}:
             return _json_response({"ok": False, "error": "not_found"}, 404)
 
