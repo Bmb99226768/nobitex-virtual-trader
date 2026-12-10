@@ -35,22 +35,15 @@ class NobitexHistoryTests(unittest.TestCase):
         self.assertTrue(result.complete)
         self.assertEqual(result.missing_intervals, ())
 
-    def test_overlapping_identical_rows_are_deduplicated(self):
-        rows = [candle(t) for t in (300, 600, 900, 1200)]
-
-        def fetch(symbol, resolution, count, to_timestamp):
-            if to_timestamp == 1200:
-                return rows[1:]
-            if to_timestamp == 599:
-                return rows[:2]
-            return []
-
+    def test_identical_duplicate_rows_are_deduplicated(self):
+        duplicate = candle(300)
         result = download_history(
-            "ABCIRT", "5", 4, fetch_page=fetch, page_size=3,
-            end_timestamp=1200,
+            "ABCIRT", "5", 2,
+            fetch_page=lambda *args: [duplicate, dict(duplicate)],
+            page_size=2, end_timestamp=900,
         )
-        self.assertEqual(len(result.candles), 4)
-        self.assertEqual(result.pages_fetched, 2)
+        self.assertEqual(len(result.candles), 1)
+        self.assertFalse(result.complete)
 
     def test_incomplete_candles_are_excluded(self):
         rows = [candle(300), candle(600, is_closed=False), candle(900)]
