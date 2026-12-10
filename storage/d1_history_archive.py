@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Iterable, Mapping
 
 
@@ -14,8 +15,7 @@ _BATCH_SIZE = 100
 
 
 def _validate_candle(symbol: str, resolution: str, candle: Mapping) -> dict:
-    if (not isinstance(symbol, str) or not symbol.endswith("IRT")
-            or not symbol[:-3].isalnum() or symbol != symbol.upper()):
+    if not isinstance(symbol, str) or re.fullmatch(r"[A-Z0-9]+IRT", symbol) is None:
         raise D1HistoryArchiveError("Only uppercase Nobitex IRT symbols are supported")
     if resolution not in _ALLOWED_RESOLUTIONS:
         raise D1HistoryArchiveError("Unsupported archive resolution")
@@ -25,12 +25,16 @@ def _validate_candle(symbol: str, resolution: str, candle: Mapping) -> dict:
         raise D1HistoryArchiveError("Open candles cannot be archived")
     result = {}
     for key in ("time", "open", "high", "low", "close", "volume"):
+        if isinstance(candle.get(key), bool):
+            raise D1HistoryArchiveError(f"Invalid candle field: {key}")
         try:
             value = float(candle[key])
         except (KeyError, TypeError, ValueError, OverflowError):
             raise D1HistoryArchiveError(f"Invalid candle field: {key}") from None
         if not math.isfinite(value):
             raise D1HistoryArchiveError(f"Non-finite candle field: {key}")
+        if key == "time" and not value.is_integer():
+            raise D1HistoryArchiveError("Candle timestamp must be an integer")
         result[key] = int(value) if key == "time" else format(value, ".15g")
     if result["time"] <= 0 or float(result["volume"]) < 0:
         raise D1HistoryArchiveError("Invalid candle timestamp or volume")
@@ -88,8 +92,7 @@ class D1HistoricalArchive:
     async def read(self, symbol: str, resolution: str, *, start: int | None = None,
                    end: int | None = None, limit: int = 5000) -> list[dict]:
         # Reuse the same strict symbol/resolution validation without requiring a candle.
-        if (not isinstance(symbol, str) or not symbol.endswith("IRT")
-                or not symbol[:-3].isalnum() or symbol != symbol.upper()):
+        if not isinstance(symbol, str) or re.fullmatch(r"[A-Z0-9]+IRT", symbol) is None:
             raise D1HistoryArchiveError("Only uppercase Nobitex IRT symbols are supported")
         if resolution not in _ALLOWED_RESOLUTIONS:
             raise D1HistoryArchiveError("Unsupported archive resolution")
@@ -119,7 +122,11 @@ class D1HistoricalArchive:
             if hasattr(row, "to_py"):
                 row = row.to_py()
             if not isinstance(row, dict):
-                row = dict(row)
+                keys = getattr(row, "keys", None)
+                if callable(keys):
+                    row = {key: getattr(row, key) for key in keys()}
+                else:
+                    row = dict(row)
             converted.append({
                 "time": int(row["time"]),
                 "open": float(row["open"]),
