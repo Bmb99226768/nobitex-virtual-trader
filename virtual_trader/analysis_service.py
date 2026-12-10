@@ -14,6 +14,38 @@ from .intraday_engine import (
 from .wave import analyze_long_term_wave
 
 
+def _closed_candle_rows(items):
+    """Adapt Nobitex Candle dataclasses or normalized dicts to analysis rows."""
+    rows = []
+    for item in items or []:
+        if isinstance(item, dict):
+            if item.get("is_closed") is False:
+                continue
+            getter = item.get
+            row = {
+                "time": getter("time", getter("timestamp")),
+                "open": getter("open", getter("open_toman")),
+                "high": getter("high", getter("high_toman")),
+                "low": getter("low", getter("low_toman")),
+                "close": getter("close", getter("close_toman")),
+                "volume": getter("volume"),
+            }
+        else:
+            if getattr(item, "is_closed", True) is False:
+                continue
+            row = {
+                "time": getattr(item, "timestamp", None),
+                "open": getattr(item, "open_toman", None),
+                "high": getattr(item, "high_toman", None),
+                "low": getattr(item, "low_toman", None),
+                "close": getattr(item, "close_toman", None),
+                "volume": getattr(item, "volume", None),
+            }
+        if all(value is not None for value in row.values()):
+            rows.append(row)
+    return rows
+
+
 def analyze_market_snapshot(
     *,
     candles_5m,
@@ -27,13 +59,16 @@ def analyze_market_snapshot(
     calculations use closed candles. This returns research stages only; it
     never authorizes or submits an order.
     """
-    five = calculate_features(candles_5m, expected_interval_seconds=300)
-    fifteen_candles = aggregate_candles(candles_5m, interval_seconds=900)
+    rows_5m = _closed_candle_rows(candles_5m)
+    rows_1h = _closed_candle_rows(candles_1h)
+    rows_4h = _closed_candle_rows(candles_4h)
+    five = calculate_features(rows_5m, expected_interval_seconds=300)
+    fifteen_candles = aggregate_candles(rows_5m, interval_seconds=900)
     fifteen = calculate_features(fifteen_candles, expected_interval_seconds=900)
-    hourly = calculate_features(candles_1h, expected_interval_seconds=3600)
-    four_hour = calculate_features(candles_4h, expected_interval_seconds=14400)
-    short_wave = analyze_price_wave(candles_5m)
-    long_wave = analyze_long_term_wave(candles_1h)
+    hourly = calculate_features(rows_1h, expected_interval_seconds=3600)
+    four_hour = calculate_features(rows_4h, expected_interval_seconds=14400)
+    short_wave = analyze_price_wave(rows_5m)
+    long_wave = analyze_long_term_wave(rows_1h)
 
     setup = evaluate_early_setup(
         five,
