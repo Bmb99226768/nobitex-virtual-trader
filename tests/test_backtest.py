@@ -21,7 +21,7 @@ class BacktestTests(unittest.TestCase):
         )
 
     def test_signal_fills_on_next_open_not_signal_bar_close(self):
-        data = bars([100, 100, 100, 120])
+        data = bars([10000, 10000, 10000, 12000])
         seen = []
 
         def signal(symbol, history, current):
@@ -31,12 +31,12 @@ class BacktestTests(unittest.TestCase):
         result = replay_symbol("AAAIRT", data, signal_fn=signal, config=self.config)
         trade = result["trades"][0]
         self.assertEqual(trade["entry_time"], data[2]["time"])
-        self.assertEqual(trade["entry_price_toman"], 100 * 1.001)
+        self.assertEqual(trade["entry_price_toman"], 10000 * 1.001)
         self.assertEqual(result["lookahead_protection"], "signal_at_close_fill_next_open")
         self.assertEqual(result["real_orders_submitted"], 0)
 
     def test_sell_signal_also_fills_next_open(self):
-        data = bars([100, 100, 100, 120, 110])
+        data = bars([10000, 10000, 10000, 12000, 11000])
         calls = 0
 
         def signal(symbol, history, current):
@@ -54,7 +54,7 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(trade["exit_reason"], "test exit")
 
     def test_fees_and_slippage_reduce_net_result(self):
-        data = bars([100, 100, 110])
+        data = bars([10000, 10000, 11000])
         result = replay_symbol(
             "AAAIRT", data,
             signal_fn=lambda s, h, c: {"action": "buy"} if len(h) == 1 else {"action": "hold"},
@@ -63,7 +63,7 @@ class BacktestTests(unittest.TestCase):
         self.assertLess(result["metrics"]["net_return_percent"], 10)
 
     def test_discards_unfillable_last_bar_signal(self):
-        data = bars([100, 100, 100])
+        data = bars([10000, 10000, 10000])
         result = replay_symbol(
             "AAAIRT", data,
             signal_fn=lambda s, h, c: {"action": "buy"} if len(h) == 2 else {"action": "hold"},
