@@ -49,8 +49,8 @@ class Default(WorkerEntrypoint):
                     if not isinstance(payload, dict):
                         raise D1HistoryArchiveError("request body must be an object")
                     candles = payload.get("candles")
-                    if not isinstance(candles, list) or len(candles) > 100:
-                        raise D1HistoryArchiveError("candles must contain at most 100 rows")
+                    if not isinstance(candles, list) or len(candles) > 10:
+                        raise D1HistoryArchiveError("candles must contain at most 10 rows")
                     result = await archive.store(
                         payload.get("symbol"), payload.get("resolution"), candles,
                         inserted_at=payload.get("inserted_at"),
