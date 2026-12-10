@@ -47,6 +47,9 @@ def _levels(book: Mapping[str, Any], side: str):
         if isinstance(item, Mapping):
             price = dec(item.get("price_toman"), f"{side} price")
             qty = dec(item.get("quantity"), f"{side} quantity")
+        elif hasattr(item, "price_toman") and hasattr(item, "quantity"):
+            price = dec(item.price_toman, f"{side} price")
+            qty = dec(item.quantity, f"{side} quantity")
         else:
             price = dec(item[0], f"{side} price")
             qty = dec(item[1], f"{side} quantity")
