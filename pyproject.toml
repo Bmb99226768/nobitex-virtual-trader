@@ -1,9 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "nobitex-virtual-trader"
 version = "0.1.0"
 description = "Read-only Nobitex spot market analysis and virtual trading"
 requires-python = ">=3.12"
 dependencies = []
+
+[tool.setuptools]
+py-modules = ["worker", "worker_utils"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = [
+    "market_data*",
+    "virtual_trader*",
+    "runtime*",
+    "storage*",
+    "research*",
+]
+exclude = ["tests*"]
 
 [dependency-groups]
 dev = [
