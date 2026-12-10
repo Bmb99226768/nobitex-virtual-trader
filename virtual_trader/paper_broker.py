@@ -73,6 +73,13 @@ class Position:
     high_watermark: Decimal | None = None
     trailing_active: bool = False
     explosive_partial_taken: bool = False
+    trade_quantity: Decimal = Decimal("0")
+    trade_entry_cost: Decimal = Decimal("0")
+    realized_pnl_accumulated: Decimal = Decimal("0")
+    gross_exit_accumulated: Decimal = Decimal("0")
+    net_exit_accumulated: Decimal = Decimal("0")
+    exit_fees_accumulated: Decimal = Decimal("0")
+    partial_exit_count: int = 0
 
 
 class PaperBroker:
@@ -164,10 +171,13 @@ class PaperBroker:
             existing.average_entry_price = (existing.total_entry_cost + total_cost) / new_qty
             existing.quantity = new_qty
             existing.total_entry_cost += total_cost
+            existing.trade_quantity += total_qty
+            existing.trade_entry_cost += total_cost
         else:
             self.positions[symbol] = Position(
                 symbol, total_qty, total_cost / total_qty, total_cost,
                 int(timestamp), high_watermark=total_cost / total_qty,
+                trade_quantity=total_qty, trade_entry_cost=total_cost,
             )
         return deepcopy(order)
 
@@ -211,14 +221,24 @@ class PaperBroker:
         realized = net - cost_basis
         position.quantity -= sold
         position.total_entry_cost -= cost_basis
+        position.realized_pnl_accumulated += realized
+        position.gross_exit_accumulated += gross
+        position.net_exit_accumulated += net
+        position.exit_fees_accumulated += gross - net
+        position.partial_exit_count += 1
         if position.quantity <= Decimal("0.00000001"):
             self.positions.pop(symbol)
-        self.closed_trades.append({
-            "symbol": symbol, "quantity": str(sold),
-            "gross_proceeds_toman": str(gross), "net_proceeds_toman": str(net),
-            "allocated_entry_cost_toman": str(cost_basis),
-            "realized_pnl_toman": str(realized), "timestamp": int(timestamp),
-        })
+            self.closed_trades.append({
+                "symbol": symbol,
+                "quantity": str(position.trade_quantity),
+                "gross_proceeds_toman": str(position.gross_exit_accumulated),
+                "net_proceeds_toman": str(position.net_exit_accumulated),
+                "allocated_entry_cost_toman": str(position.trade_entry_cost),
+                "exit_fees_toman": str(position.exit_fees_accumulated),
+                "realized_pnl_toman": str(position.realized_pnl_accumulated),
+                "partial_exit_count": max(0, position.partial_exit_count - 1),
+                "timestamp": int(timestamp),
+            })
         return deepcopy(order)
 
     def mark_to_market(self, prices: Mapping[str, Any]):
@@ -256,6 +276,13 @@ class PaperBroker:
                 "high_watermark": str(p.high_watermark) if p.high_watermark is not None else None,
                 "trailing_active": p.trailing_active,
                 "explosive_partial_taken": p.explosive_partial_taken,
+                "trade_quantity": str(p.trade_quantity),
+                "trade_entry_cost": str(p.trade_entry_cost),
+                "realized_pnl_accumulated": str(p.realized_pnl_accumulated),
+                "gross_exit_accumulated": str(p.gross_exit_accumulated),
+                "net_exit_accumulated": str(p.net_exit_accumulated),
+                "exit_fees_accumulated": str(p.exit_fees_accumulated),
+                "partial_exit_count": p.partial_exit_count,
             } for s, p in self.positions.items()},
             "orders": deepcopy(self.orders), "fills": deepcopy(self.fills),
             "closed_trades": deepcopy(self.closed_trades),
@@ -278,6 +305,13 @@ class PaperBroker:
                 dec(raw["high_watermark"], "high watermark") if raw.get("high_watermark") is not None else None,
                 bool(raw.get("trailing_active", False)),
                 bool(raw.get("explosive_partial_taken", False)),
+                dec(raw.get("trade_quantity", raw["quantity"]), "trade quantity"),
+                dec(raw.get("trade_entry_cost", raw["total_entry_cost"]), "trade entry cost"),
+                dec(raw.get("realized_pnl_accumulated", "0"), "realized pnl accumulated"),
+                dec(raw.get("gross_exit_accumulated", "0"), "gross exit accumulated"),
+                dec(raw.get("net_exit_accumulated", "0"), "net exit accumulated"),
+                dec(raw.get("exit_fees_accumulated", "0"), "exit fees accumulated"),
+                int(raw.get("partial_exit_count", 0)),
             )
         broker.orders = deepcopy(snapshot.get("orders", {}))
         broker.fills = deepcopy(snapshot.get("fills", []))
