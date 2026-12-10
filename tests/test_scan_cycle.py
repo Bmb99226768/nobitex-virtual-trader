@@ -1,0 +1,93 @@
+import unittest
+from decimal import Decimal
+from types import SimpleNamespace
+
+from runtime.scan_cycle import run_scan_cycle
+
+
+class FakeClient:
+    def __init__(self):
+        self.markets = [
+            SimpleNamespace(symbol=f"{s}IRT", price_toman=Decimal("12000"),
+                            day_change_percent=Decimal("1.2"))
+            for s in ("AAA", "BBB", "CCC")
+        ]
+        self.calls = []
+
+    def get_toman_markets(self):
+        self.calls.append(("stats",))
+        return tuple(self.markets)
+
+    def get_candles(self, symbol, resolution, count):
+        self.calls.append(("candles", symbol, resolution, count))
+        return [resolution]
+
+    def get_order_book(self, symbol):
+        self.calls.append(("book", symbol))
+        return SimpleNamespace(
+            spread_percent=Decimal("0.5"), bids=(), asks=()
+        )
+
+
+def fake_analysis(**kwargs):
+    return {
+        "status": "ok",
+        "timeframes": {"5m": {"close": 12000}},
+        "setup": {"stage": "watch"},
+        "explosive_opportunity": {"stage": "watch"},
+    }
+
+
+def fake_wave(symbol, analysis, previous_state=None, *, now):
+    state = dict(previous_state or {})
+    state["seen_at"] = now
+    return {"state": state, "alert": None}
+
+
+class ScanCycleTests(unittest.TestCase):
+    def test_scans_rotating_batch_and_prioritizes_open_positions(self):
+        client = FakeClient()
+        result = run_scan_cycle(
+            client, last_scanned_symbol="AAAIRT",
+            open_positions=("CCCIRT",), batch_size=2,
+            now=123, request_delay_seconds=0,
+            analysis_fn=fake_analysis, wave_classifier=fake_wave,
+        )
+        self.assertEqual([x["symbol"] for x in result["results"]],
+                         ["CCCIRT", "BBBIRT"])
+        self.assertEqual(result["last_scanned_symbol"], "BBBIRT")
+        self.assertEqual(result["scanned_market_count"], 2)
+        self.assertEqual(result["request_count"], 9)
+        self.assertFalse(result["order_authorized"])
+        self.assertEqual(result["paper_orders_executed"], 0)
+
+    def test_persists_wave_state_and_keeps_going_after_market_failure(self):
+        client = FakeClient()
+        original = client.get_candles
+
+        def flaky(symbol, resolution, count):
+            if symbol == "AAAIRT":
+                raise RuntimeError("temporary API failure")
+            return original(symbol, resolution, count)
+
+        client.get_candles = flaky
+        result = run_scan_cycle(
+            client, batch_size=3, now=456, request_delay_seconds=0,
+            analysis_fn=fake_analysis, wave_classifier=fake_wave,
+        )
+        self.assertEqual(result["failed_market_count"], 1)
+        self.assertEqual(result["scanned_market_count"], 2)
+        self.assertEqual(result["wave_states"]["BBBIRT"]["seen_at"], 456)
+        self.assertEqual(result["wave_states"]["CCCIRT"]["seen_at"], 456)
+        self.assertEqual(result["last_scanned_symbol"], "CCCIRT")
+
+    def test_rejects_invalid_batch_and_delay(self):
+        client = FakeClient()
+        with self.assertRaises(ValueError):
+            run_scan_cycle(client, batch_size=0)
+        with self.assertRaises(ValueError):
+            run_scan_cycle(client, request_delay_seconds=-1)
+
+
+if __name__ == "__main__":
+    unittest.main()
