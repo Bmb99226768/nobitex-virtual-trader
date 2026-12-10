@@ -113,8 +113,12 @@ class D1PaperRepositoryTests(unittest.TestCase):
             position.high_watermark = Decimal("120")
             position.trailing_active = True
             initial_qty = position.quantity
+            sell_book = {
+                "bids": [[102, 1000], [101, 1000]],
+                "asks": [[103, 1000], [104, 1000]],
+            }
             broker.submit_market_sell(
-                "ABCIRT", book(), quantity=initial_qty / 2,
+                "ABCIRT", sell_book, quantity=initial_qty / 2,
                 fee_rate=0, timestamp=201,
             )
             remaining = broker.positions["ABCIRT"]
@@ -133,7 +137,7 @@ class D1PaperRepositoryTests(unittest.TestCase):
             self.assertGreater(pos.realized_pnl_accumulated, 0)
 
             restored.submit_market_sell(
-                "ABCIRT", book(), quantity=restored.positions["ABCIRT"].quantity,
+                "ABCIRT", sell_book, quantity=restored.positions["ABCIRT"].quantity,
                 fee_rate=0, timestamp=203,
             )
             await reloaded_repo.save(restored, timestamp=204)
