@@ -31,7 +31,7 @@ class NobitexHistoryTests(unittest.TestCase):
         )
         self.assertEqual([x["time"] for x in result.candles], [300, 600, 900, 1200, 1500])
         self.assertEqual(result.pages_fetched, 3)
-        self.assertEqual(calls, [1500, 899, 299])
+        self.assertEqual(calls, [1500, 1199, 599])
         self.assertTrue(result.complete)
         self.assertEqual(result.missing_intervals, ())
 
@@ -41,7 +41,7 @@ class NobitexHistoryTests(unittest.TestCase):
         def fetch(symbol, resolution, count, to_timestamp):
             if to_timestamp == 1200:
                 return rows[1:]
-            if to_timestamp == 299:
+            if to_timestamp == 599:
                 return rows[:2]
             return []
 
@@ -71,7 +71,7 @@ class NobitexHistoryTests(unittest.TestCase):
         second = candle(300, close=10100)
 
         def fetch(symbol, resolution, count, to_timestamp):
-            return [first] if to_timestamp == 900 else [second]
+            return [first] if to_timestamp == 599 else [second]
 
         with self.assertRaises(HistoricalDataError):
             download_history(
