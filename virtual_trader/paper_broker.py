@@ -68,6 +68,7 @@ class Position:
     opened_at: int
     stop_price: Decimal | None = None
     high_watermark: Decimal | None = None
+    trailing_active: bool = False
 
 
 class PaperBroker:
@@ -249,6 +250,7 @@ class PaperBroker:
                 "total_entry_cost": str(p.total_entry_cost), "opened_at": p.opened_at,
                 "stop_price": str(p.stop_price) if p.stop_price is not None else None,
                 "high_watermark": str(p.high_watermark) if p.high_watermark is not None else None,
+                "trailing_active": p.trailing_active,
             } for s, p in self.positions.items()},
             "orders": deepcopy(self.orders), "fills": deepcopy(self.fills),
             "closed_trades": deepcopy(self.closed_trades),
@@ -269,6 +271,7 @@ class PaperBroker:
                 dec(raw["total_entry_cost"], "entry cost"), int(raw["opened_at"]),
                 dec(raw["stop_price"], "stop") if raw.get("stop_price") is not None else None,
                 dec(raw["high_watermark"], "high watermark") if raw.get("high_watermark") is not None else None,
+                bool(raw.get("trailing_active", False)),
             )
         broker.orders = deepcopy(snapshot.get("orders", {}))
         broker.fills = deepcopy(snapshot.get("fills", []))
