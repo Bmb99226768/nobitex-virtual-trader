@@ -47,9 +47,9 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
     # Backward compatibility for old analysis payloads, but new snapshots use
     # sub-hour price/volume evidence as the primary early-warning path.
     legacy_impulse = (
-        (_number(changes.get("1h")) is not None and changes["1h"] >= 2.5)
-        or (_number(changes.get("2h")) is not None and changes["2h"] >= 3.5)
-        or (_number(changes.get("3h")) is not None and changes["3h"] >= 4.5)
+        (h1 is not None and h1 >= 2.5)
+        or (h2 is not None and h2 >= 3.5)
+        or (h3 is not None and h3 >= 4.5)
     )
     momentum = fast_impulse or legacy_impulse
     score = sum(1 for v in (h1, h2, h3, d1, d2, d3, d4) if v is not None and v > 0)
