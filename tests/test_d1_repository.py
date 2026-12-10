@@ -191,6 +191,26 @@ class D1PaperRepositoryTests(unittest.TestCase):
             self.assertEqual(counts["orders"], len(broker.orders))
         asyncio.run(run())
 
+    def test_wave_alert_state_survives_repository_restart(self):
+        async def run():
+            repo = D1PaperRepository(self.db)
+            broker = await repo.load()
+            states = await repo.load_wave_states()
+            states["PONSIRT"] = {
+                "active": True, "start_price": 12500,
+                "start_time": 1796900000, "last_stage": "wave_start",
+            }
+            await repo.save(
+                broker, timestamp=1796900001, wave_states=states,
+                event_type="wave_state_update",
+            )
+            next_repo = D1PaperRepository(self.db)
+            await next_repo.load()
+            restored_states = await next_repo.load_wave_states()
+            self.assertEqual(restored_states["PONSIRT"]["start_price"], 12500)
+            self.assertTrue(restored_states["PONSIRT"]["active"])
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()
