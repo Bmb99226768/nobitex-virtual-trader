@@ -34,6 +34,24 @@ class NobitexHistoryTests(unittest.TestCase):
         self.assertEqual(calls, [1500, 1199, 599])
         self.assertTrue(result.complete)
         self.assertEqual(result.missing_intervals, ())
+        self.assertEqual(result.termination_reason, "target_reached")
+        self.assertEqual([x["new_unique_count"] for x in result.page_diagnostics], [2, 2, 1])
+
+    def test_short_api_history_has_explicit_empty_page_reason(self):
+        rows = [candle(t) for t in (300, 600, 900)]
+
+        def fetch(symbol, resolution, count, to_timestamp):
+            eligible = [row for row in rows if row["time"] <= to_timestamp]
+            return eligible[-count:]
+
+        result = download_history(
+            "abcIRT", "5", 5, fetch_page=fetch, page_size=2,
+            end_timestamp=900,
+        )
+        self.assertEqual(len(result.candles), 3)
+        self.assertFalse(result.complete)
+        self.assertEqual(result.termination_reason, "api_returned_empty_page")
+        self.assertEqual(result.page_diagnostics[-1]["result"], "empty_page")
 
     def test_identical_duplicate_rows_are_deduplicated(self):
         duplicate = candle(300)
@@ -49,7 +67,8 @@ class NobitexHistoryTests(unittest.TestCase):
         rows = [candle(300), candle(600, is_closed=False), candle(900)]
         result = download_history(
             "ABCIRT", "5", 2,
-            fetch_page=lambda *args: rows, page_size=3, end_timestamp=900,
+            fetch_page=lambda *args: rows,
+            page_size=3, end_timestamp=900,
         )
         self.assertEqual([x["time"] for x in result.candles], [300, 900])
         self.assertEqual(result.missing_intervals, ((600, 600),))
@@ -62,12 +81,11 @@ class NobitexHistoryTests(unittest.TestCase):
     def test_conflicting_duplicate_is_rejected(self):
         first = candle(300, close=10000)
         second = candle(300, close=10100)
-
         with self.assertRaises(HistoricalDataError):
             download_history(
                 "ABCIRT", "5", 2,
-                fetch_page=lambda *args: [first, second],
-                page_size=2, end_timestamp=900,
+                fetch_page=lambda *a: [first, second],
+                end_timestamp=900,
             )
 
     def test_rejects_non_irt_symbol_and_invalid_resolution(self):
@@ -91,10 +109,8 @@ class NobitexHistoryTests(unittest.TestCase):
                 end_timestamp=1000,
             )
 
-
     def test_public_client_uses_explicit_historical_to_timestamp(self):
         from market_data.nobitex_public import NobitexPublicMarketData
-
         captured = {}
 
         def transport(url, params, timeout):
@@ -112,7 +128,6 @@ class NobitexHistoryTests(unittest.TestCase):
 
     def test_public_client_rejects_invalid_historical_to_timestamp(self):
         from market_data.nobitex_public import NobitexPublicMarketData
-
         client = NobitexPublicMarketData(transport=lambda *args: {}, clock=lambda: 5000)
         with self.assertRaises(ValueError):
             client.get_candles("ABCIRT", "5", 10, to_timestamp=True)
