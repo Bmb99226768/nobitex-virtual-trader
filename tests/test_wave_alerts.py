@@ -1,12 +1,16 @@
 import unittest
 
+from virtual_trader.fast_momentum import analyze_fast_momentum
 from virtual_trader.wave_alerts import classify_wave_alert
 
 
 def analysis(*, h1=0.0, h2=0.0, h3=0.0, d1=0.0, d2=0.0,
-             price=100.0, stage="forming"):
+             price=100.0, stage="forming", fast=None):
     return {
-        "short_wave": {"changes": {"1h": h1, "2h": h2, "3h": h3}},
+        "short_wave": {
+            "changes": {"1h": h1, "2h": h2, "3h": h3},
+            "fast_momentum": fast or {},
+        },
         "long_wave": {"windows": {
             "24h": {"available": True, "change_percent": d1},
             "48h": {"available": True, "change_percent": d2},
@@ -16,22 +20,66 @@ def analysis(*, h1=0.0, h2=0.0, h3=0.0, d1=0.0, d2=0.0,
     }
 
 
+def candles_with_impulse(count=30):
+    rows = []
+    price = 100.0
+    for index in range(count):
+        # Quiet baseline, then a short, volume-supported upward impulse.
+        change = 0.001 if index < count - 3 else 0.006
+        open_price = price
+        price *= 1 + change
+        rows.append({
+            "time": 300 * (index + 1),
+            "open": open_price,
+            "high": price * 1.001,
+            "low": open_price * 0.999,
+            "close": price,
+            "volume": 100.0 if index < count - 1 else 180.0,
+        })
+    return rows
+
+
 class WaveAlertTests(unittest.TestCase):
+    def test_fast_momentum_detects_sub_hour_impulse_with_volume(self):
+        result = analyze_fast_momentum(candles_with_impulse())
+        self.assertTrue(result["early_impulse"])
+        self.assertGreaterEqual(result["rvol5m"], 1.35)
+        self.assertIn("15m", result["windows"])
+
+    def test_fast_impulse_alerts_before_hourly_threshold(self):
+        fast = {
+            "early_impulse": True,
+            "windows": {"5m": 0.6, "10m": 0.8, "15m": 1.2, "30m": 1.4},
+            "rvol5m": 1.8,
+            "corroboration": ["افزایش حجم"],
+        }
+        result = classify_wave_alert("UOMAIRT", analysis(price=100, fast=fast), now=1000)
+        self.assertEqual(result["alert"]["type"], "wave_start")
+        self.assertIn("5m +0.60٪", result["alert"]["message"])
+
+    def test_large_existing_move_is_not_mislabelled_early(self):
+        fast = {"early_impulse": True, "windows": {"5m": 0.8}, "corroboration": ["افزایش حجم"]}
+        result = classify_wave_alert(
+            "UOMAIRT", analysis(h1=20, h2=74, price=174, fast=fast), now=1000
+        )
+        self.assertEqual(result["alert"]["type"], "wave_acceleration_late")
+        self.assertIn("ورود دیرهنگام", result["alert"]["message"])
+
     def test_first_wave_alert_is_early_and_not_buy_confirmation(self):
-        result = classify_wave_alert("PONSIRT", analysis(h1=1.2), now=1000)
+        result = classify_wave_alert("PONSIRT", analysis(h1=2.6), now=1000)
         self.assertEqual(result["alert"]["type"], "wave_start")
         self.assertIn("تأیید خرید نیست", result["alert"]["message"])
         self.assertEqual(result["state"]["start_price"], 100.0)
 
     def test_repeated_start_is_suppressed(self):
-        first = classify_wave_alert("PONSIRT", analysis(h1=1.2), now=1000)
-        second = classify_wave_alert("PONSIRT", analysis(h1=1.3),
+        first = classify_wave_alert("PONSIRT", analysis(h1=2.6), now=1000)
+        second = classify_wave_alert("PONSIRT", analysis(h1=2.7),
                                      first["state"], now=1100)
         self.assertIsNone(second["alert"])
         self.assertEqual(second["state"]["start_time"], 1000)
 
     def test_correction_keeps_wave_reference_until_invalidation(self):
-        first = classify_wave_alert("PONSIRT", analysis(h1=1.2), now=1000)
+        first = classify_wave_alert("PONSIRT", analysis(h1=2.6), now=1000)
         correction = classify_wave_alert("PONSIRT", analysis(h1=-1.0, price=98),
                                          first["state"], now=2000)
         self.assertTrue(correction["state"]["active"])
@@ -41,14 +89,14 @@ class WaveAlertTests(unittest.TestCase):
         self.assertEqual(invalid["alert"]["type"], "wave_invalidated")
 
     def test_strengthening_has_cooldown_and_separate_entry_event(self):
-        first = classify_wave_alert("PONSIRT", analysis(h1=1.2), now=1000)
+        first = classify_wave_alert("PONSIRT", analysis(h1=2.6), now=1000)
         stronger = classify_wave_alert(
-            "PONSIRT", analysis(h1=2.0, h2=2.1, h3=2.6, d1=3.0, d2=4.0),
+            "PONSIRT", analysis(h1=3.0, h2=3.6, h3=4.6, d1=3.0, d2=4.0),
             first["state"], now=14000,
         )
         self.assertEqual(stronger["alert"]["type"], "wave_strengthening")
         entry = classify_wave_alert(
-            "PONSIRT", analysis(h1=2.0, h2=2.1, h3=2.6, d1=3.0, d2=4.0,
+            "PONSIRT", analysis(h1=3.0, h2=3.6, h3=4.6, d1=3.0, d2=4.0,
                                 stage="buy_confirmed"),
             stronger["state"], now=15000,
         )
@@ -56,7 +104,7 @@ class WaveAlertTests(unittest.TestCase):
 
     def test_only_irt_symbols_are_allowed(self):
         with self.assertRaises(ValueError):
-            classify_wave_alert("BTCUSDT", analysis(h1=2), now=1000)
+            classify_wave_alert("BTCUSDT", analysis(h1=2.6), now=1000)
 
 
 if __name__ == "__main__":
