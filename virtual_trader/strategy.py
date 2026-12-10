@@ -97,3 +97,54 @@ def score_opportunity(*, symbol, price_toman, day_change_percent,
     return {"stage": "entry_candidate", "score": round(score, 1),
             "reasons": reasons + ["شرایط تحلیلی اولیه ورود تأیید شده؛ کنترل ریسک و اجرای دفتر سفارش هنوز الزامی است"],
             "entry_authorized": False}
+
+
+
+def score_explosive_opportunity(
+    *, symbol, price_toman, day_change_percent, explosive_assessment,
+    order_book, max_spread_percent=1.2,
+):
+    """Rank a fresh explosive setup without applying the ordinary daily-chase gate.
+
+    The dedicated engine must already have classified the move as an early
+    explosive candidate. This remains a paper-entry candidate only; risk sizing,
+    order-book execution and orchestration must still approve it.
+    """
+    symbol = str(symbol).upper()
+    price = _float(price_toman)
+    day_change = _float(day_change_percent)
+    if not symbol.endswith("IRT"):
+        return {"stage": "rejected", "reasons": ["فقط بازارهای تومانی مجازند"],
+                "entry_authorized": False}
+    if price is None or not MIN_PRICE_TOMAN < price < MAX_PRICE_TOMAN:
+        return {"stage": "rejected", "reasons": ["قیمت خارج از محدوده مجاز است"],
+                "entry_authorized": False}
+    if day_change is None:
+        return {"stage": "watch", "reasons": ["درصد تغییر روزانه معتبر نیست"],
+                "entry_authorized": False}
+    stage = (explosive_assessment or {}).get("stage")
+    if stage == "late_move":
+        return {"stage": "rejected", "reasons": ["موج در بازه کوتاه بیش از حد گسترش یافته؛ تعقیب قیمت ممنوع"],
+                "entry_authorized": False}
+    if stage != "explosive_candidate":
+        return {"stage": "watch", "reasons": ["تأییدهای موج انفجاری هنوز کامل نیست"],
+                "entry_authorized": False}
+    if isinstance(order_book, dict):
+        spread = _float(order_book.get("spread_percent"))
+    else:
+        spread = _float(getattr(order_book, "spread_percent", None))
+    if spread is None or spread < 0 or spread > float(max_spread_percent):
+        return {"stage": "rejected", "reasons": ["اسپرد برای ورود موج انفجاری مناسب نیست"],
+                "entry_authorized": False}
+    return {
+        "stage": "explosive_entry_candidate",
+        "score": (explosive_assessment or {}).get("score", 0),
+        "day_change_percent": day_change,
+        "spread_percent": spread,
+        "reasons": [
+            "موتور اختصاصی، شروع حرکت انفجاری را تأیید کرده است",
+            "محدودیت رشد روزانه استراتژی عادی اعمال نشد؛ تازگی موج با بازه‌های ۲ و ۳ ساعته سنجیده شده است",
+            "پیش از خرید مجازی، کنترل ریسک و شبیه‌سازی عمق دفتر سفارش الزامی است",
+        ],
+        "entry_authorized": False,
+    }
