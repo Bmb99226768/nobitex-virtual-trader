@@ -66,6 +66,35 @@ class AnalysisServiceTests(unittest.TestCase):
         self.assertEqual(result["status"],"insufficient_data")
         self.assertFalse(result["order_authorized"])
 
+    def test_snapshot_surfaces_fresh_explosive_candidate_despite_high_daily_change(self):
+        five = make_candles(250, 300, growth=0.0001)
+        for index in range(len(five) - 3, len(five)):
+            previous = five[index - 1]["close"]
+            close = previous * 1.01
+            five[index].update({
+                "open": previous, "close": close,
+                "high": close * 1.002, "low": previous * 0.998,
+                "volume": 300.0,
+            })
+        result = analyze_market_snapshot(
+            candles_5m=five,
+            candles_1h=make_candles(120, 3600),
+            candles_4h=make_candles(80, 14400),
+            live_price=five[-1]["close"],
+            day_change_percent=48,
+            symbol="PONSIRT",
+            order_book={
+                "bids": [[five[-1]["close"] * 0.999, 300],
+                         [five[-1]["close"] * 0.998, 200]],
+                "asks": [[five[-1]["close"] * 1.001, 100],
+                         [five[-1]["close"] * 1.002, 100]],
+                "spread_percent": 0.2,
+            },
+        )
+        self.assertEqual(result["explosive_momentum"]["stage"], "explosive_candidate")
+        self.assertEqual(result["explosive_opportunity"]["stage"], "explosive_entry_candidate")
+        self.assertFalse(result["explosive_opportunity"]["entry_authorized"])
+
 
 if __name__=="__main__":
     unittest.main()
