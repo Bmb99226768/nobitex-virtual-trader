@@ -1,0 +1,160 @@
+"""GitHub Actions compute runner for the paper-only Nobitex scanner.
+
+Requires a deployed authenticated Cloudflare D1 state bridge. This runner
+reads public Nobitex market data only and cannot place real orders.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from market_data.nobitex_public import NobitexPublicMarketData
+from runtime.scan_cycle import run_scan_cycle
+from virtual_trader.paper_broker import PaperBroker
+
+
+class RunnerError(RuntimeError):
+    pass
+
+
+def _request_json(url, *, method="GET", token, payload=None, timeout=20):
+    headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
+    body = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    request = Request(url, data=body, headers=headers, method=method)
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            raw = response.read()
+            status = response.status
+    except HTTPError as exc:
+        if exc.code == 409:
+            raise RunnerError("D1 state version conflict; cycle stopped without overwriting newer state") from None
+        raise RunnerError(f"State bridge HTTP error: {exc.code}") from None
+    except (URLError, TimeoutError, OSError):
+        raise RunnerError("Could not reach the Cloudflare state bridge") from None
+    try:
+        decoded = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise RunnerError("State bridge returned invalid JSON") from None
+    if status < 200 or status >= 300 or not isinstance(decoded, dict) or decoded.get("ok") is False:
+        raise RunnerError("State bridge rejected the request")
+    return decoded
+
+
+def _send_bale(message, *, token, chat_id, timeout=15):
+    if not token or not chat_id:
+        return {"sent": False, "reason": "Bale secrets are not configured"}
+    url = f"https://tapi.bale.ai/bot{token}/sendMessage"
+    body = json.dumps({"chat_id": chat_id, "text": str(message)[:3900]},
+                      ensure_ascii=False).encode("utf-8")
+    request = Request(url, data=body,
+                      headers={"Content-Type": "application/json"},
+                      method="POST")
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if isinstance(result, dict) and result.get("ok") is True:
+            return {"sent": True}
+        return {"sent": False, "reason": "Bale API rejected the message"}
+    except Exception as exc:
+        return {"sent": False, "reason": f"Bale delivery failed ({type(exc).__name__})"}
+
+
+def build_state_payload(state, scan_result, timestamp):
+    return {
+        "expected_version": int(state["version"]),
+        "timestamp": int(timestamp),
+        "broker_snapshot": state["broker_snapshot"],
+        "wave_states": scan_result["wave_states"],
+        "last_scanned_symbol": scan_result["last_scanned_symbol"],
+    }
+
+
+def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
+             batch_size=8, request_delay_seconds=0.75, now=None,
+             market_client=None, request_json=_request_json, bale_sender=_send_bale):
+    base = str(bridge_url or "").strip().rstrip("/")
+    secret = str(bridge_token or "").strip()
+    if not base.startswith("https://") or not secret:
+        raise RunnerError("CLOUDFLARE_STATE_URL and CLOUDFLARE_STATE_TOKEN are required")
+    timestamp = int(time.time() if now is None else now)
+    state = request_json(f"{base}/internal/state", token=secret)
+    if not isinstance(state.get("version"), int) or not isinstance(state.get("broker_snapshot"), dict):
+        raise RunnerError("State bridge response is missing broker version or snapshot")
+    broker = PaperBroker.restore(state["broker_snapshot"])
+    open_positions = tuple(broker.positions.keys())
+    client = market_client or NobitexPublicMarketData()
+    scan = run_scan_cycle(
+        client,
+        last_scanned_symbol=state.get("last_scanned_symbol"),
+        open_positions=open_positions,
+        wave_states=state.get("wave_states") or {},
+        now=timestamp,
+        batch_size=batch_size,
+        request_delay_seconds=request_delay_seconds,
+    )
+    payload = build_state_payload(state, scan, timestamp)
+    saved = request_json(f"{base}/internal/state", method="POST",
+                         token=secret, payload=payload)
+    if saved.get("saved") is not True:
+        raise RunnerError("Cloudflare did not confirm durable state save")
+
+    sent = 0
+    failed = 0
+    for alert in scan["alerts"]:
+        message = alert.get("message") or ""
+        if not message:
+            continue
+        result = bale_sender(message, token=bale_token, chat_id=bale_chat_id)
+        if result.get("sent"):
+            sent += 1
+        else:
+            failed += 1
+
+    summary = {
+        "ok": True,
+        "mode": "paper_analysis_only",
+        "trading_enabled": False,
+        "eligible_markets": scan["eligible_market_count"],
+        "selected_markets": scan["selected_market_count"],
+        "scanned_markets": scan["scanned_market_count"],
+        "failed_markets": scan["failed_market_count"],
+        "state_version": saved.get("version"),
+        "alerts_generated": len(scan["alerts"]),
+        "alerts_sent": sent,
+        "alerts_failed": failed,
+        "paper_orders_executed": 0,
+        "order_authorized": False,
+        "next_cursor": scan["last_scanned_symbol"],
+    }
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    if scan["failed_market_count"] and not scan["scanned_market_count"]:
+        raise RunnerError("No market could be analyzed; state cursor was not advanced")
+    return summary
+
+
+def main():
+    try:
+        batch = int(os.environ.get("SCAN_BATCH_SIZE", "8"))
+        delay = float(os.environ.get("NOBITEX_REQUEST_DELAY_SECONDS", "0.75"))
+        run_once(
+            bridge_url=os.environ.get("CLOUDFLARE_STATE_URL", ""),
+            bridge_token=os.environ.get("CLOUDFLARE_STATE_TOKEN", ""),
+            bale_token=os.environ.get("BALE_BOT_TOKEN", ""),
+            bale_chat_id=os.environ.get("BALE_CHAT_ID", ""),
+            batch_size=batch,
+            request_delay_seconds=delay,
+        )
+    except (RunnerError, ValueError) as exc:
+        print(f"RUNNER_ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
