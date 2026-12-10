@@ -30,6 +30,9 @@ def _mapping(value: Any) -> dict:
         return {}
     if isinstance(value, dict):
         return value
+    keys = getattr(value, "keys", None)
+    if callable(keys):
+        return {key: _to_python(getattr(value, key)) for key in keys()}
     try:
         return dict(value)
     except Exception as exc:
@@ -37,8 +40,11 @@ def _mapping(value: Any) -> dict:
 
 
 def _rows(value: Any) -> list[dict]:
-    value = _mapping(value)
-    raw = value.get("results", [])
+    value = _to_python(value)
+    if isinstance(value, dict):
+        raw = value.get("results", [])
+    else:
+        raw = getattr(value, "results", [])
     raw = _to_python(raw)
     if raw is None:
         return []
