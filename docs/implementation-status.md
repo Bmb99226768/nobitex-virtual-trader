@@ -4,7 +4,7 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Implemented on `feature/analysis-engine-port`
 
-- Historical research replay harness: `research/backtest.py` evaluates signals on each closed candle and fills only at the next candle open; fee and slippage assumptions are mandatory inputs. It reports net PnL, win rate, profit factor, expectancy, close-based drawdown and fees. It is an infrastructure layer only; it is not yet wired to production strategy signals or a verified historical Nobitex dataset.
+- Historical research replay harness: `research/backtest.py` evaluates signals on each closed candle and fills only at the next candle open; fee and slippage assumptions are mandatory inputs. It reports net PnL, win rate, profit factor, expectancy, close-based drawdown and fees. It is an infrastructure layer only; it is not yet wired to production strategy signals or a verified historical Nobitex dataset. The public market-data client now accepts an explicit UDF `to` cutoff, and `research/nobitex_history.py` adds bounded countback pagination, closed-candle filtering, OHLCV validation, deduplication and missing-interval reporting. Live multi-page collection is not yet verified.
 
 - GitHub Actions runner in `runtime/github_actions_runner.py`: reads the durable paper snapshot from the authenticated Worker bridge, prioritizes open positions, runs a bounded public-data scan, retries failed wave notifications by preserving prior alert state, and commits the cursor/wave state with optimistic versioning. The workflow is manual-dispatch only; no cron is enabled.
 
@@ -58,7 +58,7 @@ This document distinguishes implemented code from live-runtime integration.
 - Bale credentials/chat ID are not configured or tested against a real chat.
 - Five-day report scheduling is not connected.
 - Cron triggers, D1 binding, secrets and Cloudflare Worker runtime deployment are not configured or verified.
-- Historical Nobitex-only backtesting/calibration of fast-wave and explosive-momentum thresholds, partial-exit sizing and trailing parameters remains required. These are initial heuristics, not validated against UOMA or a broad sample of rapid movers.
+- Historical Nobitex-only backtesting/calibration of fast-wave and explosive-momentum thresholds, partial-exit sizing and trailing parameters remains required. These are initial heuristics, not validated against UOMA or a broad sample of rapid movers. The new history collector has unit coverage only; real API pagination, coverage, rate limits and data quality still require a live smoke test. Historical order-book depth is not available in the OHLCV collector, so order-book-dependent explosive signals/fills must not be simulated from current books.
 - The risk budget per position and daily loss limit remain configurable/unconfirmed; no unapproved risk percentage is silently assumed.
 
 ## Safety boundary
