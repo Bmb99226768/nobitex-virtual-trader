@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import json
 import time
+import os
+from urllib.request import Request, urlopen
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -22,6 +24,42 @@ def _candle_dict(candle):
         "volume": float(candle.volume),
         "is_closed": bool(candle.is_closed),
     }
+
+
+
+def _archive_candles(base_url, token, symbol, resolution, candles, inserted_at):
+    """Send closed candles to the authenticated append-only D1 archive."""
+    url = base_url.rstrip("/") + "/internal/history"
+    totals = {"received": len(candles), "batches": 0}
+    for offset in range(0, len(candles), 500):
+        payload = {
+            "symbol": symbol,
+            "resolution": resolution,
+            "inserted_at": int(inserted_at),
+            "candles": candles[offset:offset + 500],
+        }
+        request = Request(
+            url,
+            data=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=30) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except Exception as exc:
+            raise RuntimeError(
+                f"Historical archive write failed for {symbol}/{resolution} "
+                f"({type(exc).__name__})"
+            ) from None
+        if not isinstance(result, dict) or result.get("ok") is not True:
+            raise RuntimeError(f"Historical archive rejected {symbol}/{resolution}")
+        totals["batches"] += 1
+    return totals
 
 
 def collect_sample(
@@ -71,6 +109,11 @@ def collect_sample(
     }
     bundles = {}
     history_errors = {}
+    archive_base = os.environ.get("CLOUDFLARE_HISTORY_URL", "").strip()
+    archive_token = os.environ.get("CLOUDFLARE_HISTORY_TOKEN", "").strip()
+    if bool(archive_base) != bool(archive_token):
+        raise RuntimeError("Both Cloudflare history archive secrets must be configured together")
+    archive_summary = {}
 
     def fetch_page(symbol, resolution, count, to_timestamp):
         result = client.get_candles(
@@ -88,6 +131,13 @@ def collect_sample(
                 target_counts=target_counts,
                 page_size=500,
             )
+            if archive_base and archive_token:
+                archive_summary[symbol] = {}
+                for timeframe, dataset in bundle.timeframes.items():
+                    archive_summary[symbol][timeframe] = _archive_candles(
+                        archive_base, archive_token, symbol,
+                        dataset.resolution, list(dataset.candles), end_timestamp,
+                    )
             bundles[symbol] = {
                 "complete": bundle.complete,
                 "common_start": bundle.common_start,
@@ -133,6 +183,10 @@ def collect_sample(
         "selection": selected,
         "candidate_errors": candidate_errors,
         "history_errors": history_errors,
+        "archive": {
+            "enabled": bool(archive_base and archive_token),
+            "writes": archive_summary,
+        },
         "markets": bundles,
     }
 
@@ -181,6 +235,7 @@ def main():
         "coverage": coverage,
         "candidate_errors": result["candidate_errors"],
         "history_errors": result["history_errors"],
+        "archive": result["archive"],
         "real_orders_submitted": 0,
     }, ensure_ascii=False, indent=2))
 
