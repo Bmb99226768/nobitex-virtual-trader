@@ -22,13 +22,13 @@ This document distinguishes implemented code from live-runtime integration.
 - Persian five-day report formatter.
 - Async Bale text sender using Worker Fetch and externally supplied secrets.
 - D1 schema migrations for portfolio, positions, orders, fills, closed trades, wave states and runtime events.
-- D1 paper-broker repository adapter: restores the complete broker state and persists portfolio, open positions, stop/explosive flags, orders, fills and completed trades. Multi-table saves use D1 atomic batches with an optimistic-version CHECK guard; stale concurrent writers roll back. Orders are upserted only when changed, and fills/trades are deduplicated by stable hashes.
-- D1 adapter tests apply both migrations to SQLite and verify restart restoration, partial-exit aggregation, stop-state persistence, duplicate prevention and stale-writer rollback.
+- D1 paper-broker repository adapter: restores the complete broker state and persists portfolio, open positions, stop/explosive flags, orders, fills, completed trades and stateful early-wave alert records. Multi-table saves use D1 atomic batches with an optimistic-version CHECK guard; stale concurrent writers roll back. Orders are upserted only when changed, and fills/trades are deduplicated by stable hashes.
+- D1 adapter tests apply both migrations to SQLite and verify restart restoration, partial-exit aggregation, stop-state persistence, wave-alert state recovery, duplicate prevention and stale-writer rollback.
 
 ## Verified
 
 - Public Nobitex API read-only smoke tests previously succeeded for eligible RLS markets, 5m/15m/1h/4h candles and order book.
-- GitHub Actions unit suite on this branch: 86 tests passed in run [48530256593](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48530256593) (2026-12-10), commit `cf4733f3491146374395dd2f63bae3b61897a738`).
+- GitHub Actions unit suite on this branch: 87 tests passed in run [48530458501](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48530458501) (2026-12-10), commit `a80296e5761b12e416fa15f1216d51f102613c88`).
 - No real order endpoint or account credential exists in the paper broker.
 - No changes were made to the previous private or public scanner repositories or to this repository's `main` branch.
 
