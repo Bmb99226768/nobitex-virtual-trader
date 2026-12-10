@@ -1,0 +1,73 @@
+import unittest
+
+from runtime.github_actions_runner import RunnerError, build_state_payload, run_once
+from virtual_trader.paper_broker import PaperBroker
+
+
+class FakeMarketClient:
+    def get_toman_markets(self):
+        from decimal import Decimal
+        from types import SimpleNamespace
+        return (SimpleNamespace(symbol="AAAIRT", price_toman=Decimal("12000"),
+                                day_change_percent=Decimal("1")),)
+
+    def get_candles(self, symbol, resolution, count):
+        return [resolution]
+
+    def get_order_book(self, symbol):
+        from decimal import Decimal
+        from types import SimpleNamespace
+        return SimpleNamespace(spread_percent=Decimal("0.5"), bids=(), asks=())
+
+
+def fake_analysis(**kwargs):
+    return {"status": "ok", "timeframes": {"5m": {"close": 12000}},
+            "setup": {"stage": "watch"}, "explosive_opportunity": {}}
+
+
+def fake_wave(symbol, analysis, previous_state=None, *, now):
+    return {"state": {"active": False, "seen": now}, "alert": None}
+
+
+class RunnerTests(unittest.TestCase):
+    def test_builds_state_payload_without_mutating_virtual_portfolio(self):
+        broker = PaperBroker()
+        state = {"version": 4, "broker_snapshot": broker.snapshot()}
+        scan = {"wave_states": {"AAAIRT": {"active": False}},
+                "last_scanned_symbol": "AAAIRT"}
+        payload = build_state_payload(state, scan, 100)
+        self.assertEqual(payload["expected_version"], 4)
+        self.assertEqual(payload["broker_snapshot"]["cash"], "5000000")
+        self.assertEqual(payload["last_scanned_symbol"], "AAAIRT")
+
+    def test_requires_https_bridge_and_token(self):
+        with self.assertRaises(RunnerError):
+            run_once(bridge_url="http://example.test", bridge_token="secret")
+
+    def test_gets_state_scans_and_saves_before_returning(self):
+        calls = []
+        broker = PaperBroker()
+        state = {"ok": True, "version": 0, "broker_snapshot": broker.snapshot(),
+                 "wave_states": {}, "last_scanned_symbol": None}
+
+        def request_json(url, *, method="GET", token, payload=None, timeout=20):
+            calls.append((method, url, payload))
+            if method == "GET":
+                return state
+            self.assertEqual(payload["expected_version"], 0)
+            return {"ok": True, "saved": True, "version": 1}
+
+        result = run_once(
+            bridge_url="https://worker.example", bridge_token="secret",
+            batch_size=1, request_delay_seconds=0, now=123,
+            market_client=FakeMarketClient(), request_json=request_json,
+            bale_sender=lambda *args, **kwargs: {"sent": True},
+        )
+        self.assertEqual([x[0] for x in calls], ["GET", "POST"])
+        self.assertEqual(result["state_version"], 1)
+        self.assertEqual(result["paper_orders_executed"], 0)
+        self.assertFalse(result["trading_enabled"])
+
+
+if __name__ == "__main__":
+    unittest.main()
