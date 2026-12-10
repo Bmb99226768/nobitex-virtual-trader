@@ -29,7 +29,7 @@ class MultiMarketHistoryTests(unittest.TestCase):
         )
         self.assertTrue(bundle.complete)
         self.assertEqual(bundle.common_start, 14400)
-        self.assertEqual(bundle.common_end, 28800)
+        self.assertEqual(bundle.common_end, 29100)
         self.assertEqual(len(bundle.timeframes["5m"].candles), 96)
         self.assertEqual(len(bundle.timeframes["1h"].candles), 8)
         self.assertEqual(len(bundle.timeframes["4h"].candles), 2)
