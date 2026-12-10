@@ -43,9 +43,9 @@ class ExplosiveEntryTests(unittest.TestCase):
         # Manufacture an already-extended 2h run, while retaining fresh impulse.
         price = 100
         for i in range(60):
-            price *= 1.004
+            price *= 1.012
             rows[i]["close"] = price
-            rows[i]["open"] = price / 1.004
+            rows[i]["open"] = price / 1.012
             rows[i]["high"] = price * 1.002
             rows[i]["low"] = price / 1.004 * 0.998
         result = assess_explosive_entry(rows, book())
