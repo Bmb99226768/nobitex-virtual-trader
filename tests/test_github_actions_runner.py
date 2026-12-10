@@ -44,6 +44,81 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaises(RunnerError):
             run_once(bridge_url="http://example.test", bridge_token="secret")
 
+    def test_runner_persists_a_risk_sized_paper_entry(self):
+        from decimal import Decimal
+        from types import SimpleNamespace
+        from virtual_trader.paper_execution import PaperExecutionConfig
+
+        class CandidateClient:
+            def get_toman_markets(self):
+                return (SimpleNamespace(
+                    symbol="AAAIRT", price_toman=Decimal("12000"),
+                    day_change_percent=Decimal("1"),
+                ),)
+
+            def get_candles(self, symbol, resolution, count):
+                return ()
+
+            def get_order_book(self, symbol):
+                level_bid = SimpleNamespace(price_toman=Decimal("11990"), quantity=Decimal("10000"))
+                level_ask = SimpleNamespace(price_toman=Decimal("12010"), quantity=Decimal("10000"))
+                return SimpleNamespace(
+                    spread_percent=Decimal("0.1"),
+                    bids=(level_bid,), asks=(level_ask,),
+                )
+
+        candles = [
+            {"time": 1000 + i * 300, "open": 11900, "high": 12050,
+             "low": 11800, "close": 12000, "volume": 100}
+            for i in range(20)
+        ]
+
+        def candidate_analysis(**kwargs):
+            up = {"status": "uptrend"}
+            five = {
+                "status": "ok", "close": 12000, "atr14": 100,
+                "recent_candles": candles, "market_structure": up,
+                "rsi14": 60, "macd_hist": 2, "rvol20": 1.5,
+                "ema20": 12010, "ema50": 11950,
+            }
+            other = {"status": "ok", "market_structure": up}
+            return {
+                "status": "ok",
+                "timeframes": {"5m": five, "15m": other, "1h": other, "4h": other},
+                "setup": {"stage": "buy_confirmed"},
+                "explosive_opportunity": {"stage": "watch"},
+            }
+
+        state = {
+            "ok": True, "version": 0,
+            "broker_snapshot": PaperBroker().snapshot(),
+            "wave_states": {}, "last_scanned_symbol": None,
+        }
+        saved_payloads = []
+
+        def request_json(url, *, method="GET", token, payload=None, timeout=20):
+            if method == "GET":
+                return state
+            saved_payloads.append(payload)
+            self.assertIn("AAAIRT", payload["broker_snapshot"]["positions"])
+            return {"ok": True, "saved": True, "version": 1}
+
+        result = run_once(
+            bridge_url="https://worker.example", bridge_token="secret",
+            batch_size=1, request_delay_seconds=0, now=123,
+            market_client=CandidateClient(), request_json=request_json,
+            bale_sender=lambda *args, **kwargs: {"sent": True},
+            analysis_fn=candidate_analysis,
+            wave_classifier=lambda symbol, analysis, previous_state=None, *, now: {
+                "state": {}, "alert": None,
+            },
+            paper_config=PaperExecutionConfig(fee_rate=0.001),
+        )
+        self.assertEqual(result["paper_orders_executed"], 1)
+        self.assertEqual(result["paper_open_positions"], 1)
+        self.assertEqual(result["risk_percent_per_trade"], 2.0)
+        self.assertEqual(len(saved_payloads), 1)
+
     def test_failed_bale_alert_restores_previous_wave_state_for_retry(self):
         calls = []
         broker = PaperBroker()
