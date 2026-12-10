@@ -1,0 +1,80 @@
+import unittest
+from decimal import Decimal
+
+from virtual_trader.paper_broker import PaperBroker
+from virtual_trader.paper_execution import PaperExecutionConfig, execute_paper_cycle
+
+
+def market_row(stage="entry_candidate"):
+    candles = []
+    for i in range(20):
+        candles.append({
+            "time": 1_000 + i * 300,
+            "open": 11900, "high": 12050, "low": 11800,
+            "close": 12000, "volume": 100,
+        })
+    return {
+        "symbol": "AAAIRT",
+        "price_toman": "12000",
+        "ordinary_opportunity": {"stage": stage},
+        "explosive_opportunity": {"stage": "watch"},
+        "analysis": {
+            "timeframes": {
+                "5m": {"status": "ok", "atr14": 100, "recent_candles": candles},
+            },
+        },
+        "order_book": {
+            "spread_percent": 0.1,
+            "bids": [{"price_toman": "11990", "quantity": "10000"}],
+            "asks": [{"price_toman": "12010", "quantity": "10000"}],
+        },
+    }
+
+
+class PaperExecutionTests(unittest.TestCase):
+    def test_confirmed_candidate_opens_risk_sized_paper_position(self):
+        broker = PaperBroker()
+        report = execute_paper_cycle(
+            broker, {"results": [market_row()]}, timestamp=10,
+            config=PaperExecutionConfig(fee_rate=0.001),
+        )
+        self.assertEqual(len(broker.positions), 1)
+        self.assertEqual(report["paper_orders_executed"], 1)
+        self.assertEqual(report["risk_budget_per_trade_toman"], "100000.0")
+        position = broker.positions["AAAIRT"]
+        self.assertIsNotNone(position.stop_price)
+        self.assertLess(position.stop_price, position.average_entry_price)
+        self.assertLessEqual(position.total_entry_cost, Decimal("1666667"))
+
+    def test_watch_candidate_never_opens_a_position(self):
+        broker = PaperBroker()
+        report = execute_paper_cycle(
+            broker, {"results": [market_row("watch")]}, timestamp=10,
+        )
+        self.assertEqual(report["paper_orders_executed"], 0)
+        self.assertEqual(len(broker.positions), 0)
+
+    def test_never_exceeds_three_open_positions(self):
+        broker = PaperBroker(max_positions=3)
+        rows = []
+        for symbol in ("AAAIRT", "BBBIRT", "CCCIRT", "DDDIRT"):
+            row = market_row()
+            row["symbol"] = symbol
+            rows.append(row)
+        report = execute_paper_cycle(broker, {"results": rows}, timestamp=10)
+        self.assertEqual(len(broker.positions), 3)
+        self.assertEqual(report["open_positions"], 3)
+        self.assertEqual(report["paper_orders_executed"], 3)
+
+    def test_invalid_or_too_wide_book_blocks_entry(self):
+        broker = PaperBroker()
+        row = market_row()
+        row["order_book"]["spread_percent"] = 3.0
+        report = execute_paper_cycle(broker, {"results": [row]}, timestamp=10)
+        self.assertEqual(len(broker.positions), 0)
+        self.assertEqual(report["paper_orders_executed"], 0)
+        self.assertEqual(report["errors"][0]["stage"], "entry")
+
+
+if __name__ == "__main__":
+    unittest.main()
