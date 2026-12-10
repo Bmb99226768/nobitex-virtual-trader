@@ -1,0 +1,28 @@
+name: Python Tests
+
+on:
+  push:
+    branches:
+      - feature/analysis-engine-port
+  pull_request:
+    branches:
+      - feature/analysis-engine-port
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: feature/analysis-engine-port
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
