@@ -255,10 +255,12 @@ class PaperBroker:
             "cash_toman": str(self.cash),
             "open_positions": len(self.positions),
             "unrealized_pnl_toman": str(unrealized),
-            "realized_pnl_toman": str(sum(
-                (dec(t["realized_pnl_toman"], "realized pnl") for t in self.closed_trades),
-                Decimal("0"),
-            )),
+            "realized_pnl_toman": str(
+                sum((dec(t["realized_pnl_toman"], "realized pnl")
+                     for t in self.closed_trades), Decimal("0"))
+                + sum((p.realized_pnl_accumulated for p in self.positions.values()),
+                      Decimal("0"))
+            ),
             "equity_toman": str(self.cash + sum(
                 (dec(prices[s], "mark") * p.quantity for s, p in self.positions.items() if s in prices),
                 Decimal("0"),
