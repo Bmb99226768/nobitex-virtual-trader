@@ -230,5 +230,10 @@ def execute_paper_cycle(
         "risk_budget_per_trade_toman": str(
             Decimal(str(broker.initial_cash)) * Decimal(str(cfg.risk_percent)) / Decimal("100")
         ),
+        # Provisional simulation assumptions; verify against the account fee tier.
+        "assumed_fee_rate_per_side": cfg.fee_rate,
+        "assumed_entry_slippage_rate": cfg.entry_slippage_rate,
+        "assumed_exit_slippage_rate": cfg.exit_slippage_rate,
+        "max_position_allocation_fraction": cfg.position_allocation_fraction,
         "real_orders_enabled": False,
     }
