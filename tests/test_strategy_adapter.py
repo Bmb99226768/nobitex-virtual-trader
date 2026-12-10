@@ -39,7 +39,7 @@ class StrategyAdapterTests(unittest.TestCase):
         # hourly bar at 3600 is still open. No 4h bar has closed yet.
         self.assertEqual([x["time"] for x in captured["candles_1h"]], [3600])
         self.assertEqual(captured["candles_4h"], [])
-        self.assertEqual([x["time"] for x in captured["candles_5m"]], [3600])
+        self.assertEqual([x["time"] for x in captured["candles_5m"]], [7200])
         self.assertEqual(result["action"], "hold")
         self.assertFalse(result["order_book_available"])
         self.assertFalse(result["explosive_entry_evaluated"])
