@@ -37,6 +37,12 @@ class D1HistoryArchiveValidationTests(unittest.TestCase):
         with self.assertRaises(D1HistoryArchiveError):
             _validate_candle("BTCIRT", "5", candle(volume=-1))
 
+    def test_rejects_fractional_timestamp_and_boolean_fields(self):
+        with self.assertRaises(D1HistoryArchiveError):
+            _validate_candle("BTCIRT", "5", candle(timestamp=300.5))
+        with self.assertRaises(D1HistoryArchiveError):
+            _validate_candle("BTCIRT", "5", candle(volume=True))
+
     def test_rejects_non_finite_values(self):
         with self.assertRaises(D1HistoryArchiveError):
             _validate_candle("BTCIRT", "5", candle(close=float("nan")))
