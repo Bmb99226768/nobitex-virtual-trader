@@ -45,3 +45,33 @@ paper-trader workflow. Download the artifact
   confirmations and depth-based fills are not validated by this dataset.
 - Fees, slippage, multi-position capital allocation and trailing exits still
   need explicit modeling before portfolio performance claims.
+
+## Optional durable D1 history archive
+
+The collector can also append the downloaded closed candles to the private
+Cloudflare D1 database through the authenticated Worker endpoint
+`/internal/history`. The archive is append-only and keyed by
+`(symbol, resolution, timestamp)`; rerunning a collection is idempotent.
+A conflicting candle for an existing key aborts the write rather than
+silently replacing historical data. Each request contains at most 500 rows.
+
+This feature is deliberately optional until the private Cloudflare resources
+are provisioned. To enable it, first apply migration
+`migrations/0004_historical_candles.sql`, configure the Worker D1 binding
+`DB`, deploy the Worker, and set a strong `INTERNAL_API_TOKEN` secret.
+Then add GitHub Actions repository secrets:
+- `CLOUDFLARE_HISTORY_URL`: the deployed Worker base URL (HTTPS).
+- `CLOUDFLARE_HISTORY_TOKEN`: the same token configured in the Worker.
+
+If both secrets are absent, the manual workflow continues to produce its
+downloadable research artifact and reports that durable archival is disabled.
+If only one is present, collection stops rather than pretending archival
+succeeded. If archival is enabled and a write fails, the workflow fails.
+No scheduled collection is enabled by this change.
+
+The archive stores only public market OHLCV data. It does not store account
+credentials, balances, private Nobitex data, or real orders. The first run
+archives the history currently returned by the API; later runs append newly
+available candles while retaining earlier rows. This accumulates history
+forward in time, but cannot recover older candles that the public API never
+returns. Completeness and gaps must still be checked before backtesting.
