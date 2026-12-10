@@ -179,17 +179,27 @@ class NobitexPublicMarketData:
             ))
         return tuple(sorted(markets, key=lambda item: item.symbol))
 
-    def get_candles(self, symbol: str, resolution: str, count: int = 250) -> tuple[Candle, ...]:
+    def get_candles(
+        self, symbol: str, resolution: str, count: int = 250, *,
+        to_timestamp: int | None = None,
+    ) -> tuple[Candle, ...]:
         normalized_symbol = self._validate_symbol(symbol)
         if resolution not in SUPPORTED_RESOLUTIONS:
             raise ValueError("Unsupported Nobitex candle resolution")
         if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 500:
             raise ValueError("count must be an integer between 1 and 500")
 
+        if to_timestamp is None:
+            page_end = int(self._clock())
+        else:
+            if not isinstance(to_timestamp, int) or isinstance(to_timestamp, bool) or to_timestamp <= 0:
+                raise ValueError("to_timestamp must be a positive integer Unix timestamp")
+            page_end = to_timestamp
+
         payload = self._get("/market/udf/history", {
             "symbol": normalized_symbol,
             "resolution": resolution,
-            "to": str(int(self._clock())),
+            "to": str(page_end),
             "countback": str(count),
         })
         status = payload.get("s")
