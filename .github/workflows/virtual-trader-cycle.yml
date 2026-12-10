@@ -1,0 +1,43 @@
+name: Nobitex Virtual Trader Cycle
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch_size:
+        description: "Markets to analyze in this manual test cycle"
+        required: true
+        default: "8"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-virtual-trader-cycle
+  cancel-in-progress: false
+
+jobs:
+  paper-analysis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_STATE_URL: ${{ secrets.CLOUDFLARE_HISTORY_URL }}
+      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_HISTORY_TOKEN }}
+      SCAN_BATCH_SIZE: ${{ inputs.batch_size }}
+      NOBITEX_REQUEST_DELAY_SECONDS: "0.75"
+    steps:
+      - name: Checkout feature branch runtime
+        uses: actions/checkout@v4
+        with:
+          ref: feature/analysis-engine-port
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate private runtime configuration
+        run: |
+          test -n "$CLOUDFLARE_STATE_URL"
+          test -n "$CLOUDFLARE_STATE_TOKEN"
+          case "$CLOUDFLARE_STATE_URL" in https://*) ;; *) exit 1 ;; esac
+      - name: Run one paper-analysis cycle
+        run: python -m runtime.github_actions_runner
