@@ -66,7 +66,7 @@ class BacktestTests(unittest.TestCase):
         data = bars([10000, 10000, 10000])
         result = replay_symbol(
             "AAAIRT", data,
-            signal_fn=lambda s, h, c: {"action": "buy"} if len(h) == 2 else {"action": "hold"},
+            signal_fn=lambda s, h, c: {"action": "buy"} if len(h) == 3 else {"action": "hold"},
             config=self.config,
         )
         self.assertEqual(result["metrics"]["trade_count"], 0)
