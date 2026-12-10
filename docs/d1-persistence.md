@@ -87,3 +87,28 @@ uses a D1-compatible test double to verify:
 These are local integration tests against SQLite semantics. They do not prove
 that a live Cloudflare D1 database has been created, bound, migrated or tested.
 Those Cloudflare account steps remain outstanding.
+
+
+## GitHub Actions state bridge
+
+The compute runner is intended to run outside Cloudflare. The Worker therefore
+exposes a small authenticated state endpoint at `/internal/state`:
+
+- `GET` returns the broker snapshot, wave states, scan cursor and optimistic
+  repository version.
+- `POST` accepts a complete virtual-state snapshot plus the version read at
+  the start of the cycle. The Worker reloads D1 and rejects stale versions
+  with HTTP 409 before saving.
+- Both methods require `Authorization: Bearer <INTERNAL_API_TOKEN>`.
+- The token is a Cloudflare Worker secret, not a repository variable or source
+  file. The endpoint returns no data without the token.
+- The endpoint only serializes the paper broker. It has no Nobitex account,
+  wallet or real-order API.
+
+Before use, configure the D1 binding named `DB` and add a Worker secret named
+`INTERNAL_API_TOKEN`. The GitHub Actions workflow must receive the matching
+URL/token as repository secrets. Neither secret is committed here.
+
+The bridge code is implemented and its payload validation is unit-tested, but
+it is not live until the D1 database, remote migrations, Worker deployment and
+matching GitHub secrets are configured and end-to-end tested.
