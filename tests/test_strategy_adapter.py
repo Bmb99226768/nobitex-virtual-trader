@@ -19,9 +19,9 @@ def bars(count, interval, start=0, price=10000):
 
 class StrategyAdapterTests(unittest.TestCase):
     def test_higher_timeframes_are_strictly_as_of_five_minute_close(self):
-        five = bars(1, 300, start=3600)
-        hourly = bars(3, 3600, start=0)
-        four_hour = bars(3, 14400, start=0)
+        five = bars(1, 300, start=7200)
+        hourly = bars(3, 3600, start=3600)
+        four_hour = bars(3, 14400, start=3600)
         callback = build_multitimeframe_signal_fn(
             candles_1h=hourly, candles_4h=four_hour, symbol="ABCIRT",
         )
@@ -37,7 +37,7 @@ class StrategyAdapterTests(unittest.TestCase):
 
         # The 5m bar closes at 3900. Hourly bar at 0 closes at 3600;
         # hourly bar at 3600 is still open. No 4h bar has closed yet.
-        self.assertEqual([x["time"] for x in captured["candles_1h"]], [0])
+        self.assertEqual([x["time"] for x in captured["candles_1h"]], [3600])
         self.assertEqual(captured["candles_4h"], [])
         self.assertEqual([x["time"] for x in captured["candles_5m"]], [3600])
         self.assertEqual(result["action"], "hold")
@@ -45,7 +45,7 @@ class StrategyAdapterTests(unittest.TestCase):
         self.assertFalse(result["explosive_entry_evaluated"])
 
     def test_buy_confirmed_setup_becomes_only_a_replay_intent(self):
-        five = bars(2, 300, start=0)
+        five = bars(2, 300, start=300)
         callback = build_multitimeframe_signal_fn(
             candles_1h=bars(80, 3600),
             candles_4h=bars(80, 14400),
@@ -59,7 +59,7 @@ class StrategyAdapterTests(unittest.TestCase):
             result = callback("ABCIRT", five, five[-1])
         self.assertEqual(result["action"], "buy")
         self.assertEqual(result["reason"], "production_setup_buy_confirmed")
-        self.assertEqual(result["decision_time"], 600)
+        self.assertEqual(result["decision_time"], 900)
         self.assertFalse(result["order_book_available"])
 
     def test_rejects_symbol_mismatch_and_non_irt_symbol(self):
@@ -75,9 +75,9 @@ class StrategyAdapterTests(unittest.TestCase):
             callback("XYZIRT", [row], row)
 
     def test_open_higher_timeframe_candles_are_never_passed_to_analysis(self):
-        five = bars(1, 300, start=4 * 3600)
-        hourly = bars(1, 3600, start=4 * 3600)
-        four_hour = bars(2, 14400, start=0)
+        five = bars(1, 300, start=5 * 3600)
+        hourly = bars(1, 3600, start=5 * 3600)
+        four_hour = bars(2, 14400, start=3600)
         callback = build_multitimeframe_signal_fn(
             candles_1h=hourly, candles_4h=four_hour, symbol="ABCIRT",
         )
@@ -93,7 +93,7 @@ class StrategyAdapterTests(unittest.TestCase):
         # Five-minute close at 14400: hourly bar opened at 14400 is open;
         # 4h bar starting at 0 has just closed and is valid.
         self.assertEqual(captured["candles_1h"], [])
-        self.assertEqual([x["time"] for x in captured["candles_4h"]], [0])
+        self.assertEqual([x["time"] for x in captured["candles_4h"]], [3600])
 
 
 if __name__ == "__main__":
