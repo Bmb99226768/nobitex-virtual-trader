@@ -5,6 +5,7 @@ network, account, wallet, order-placement, persistence, or notification access.
 """
 from __future__ import annotations
 
+from .fast_momentum import analyze_fast_momentum
 from .intraday_engine import (
     aggregate_candles,
     analyze_price_wave,
@@ -68,6 +69,9 @@ def analyze_market_snapshot(
     hourly = calculate_features(rows_1h, expected_interval_seconds=3600)
     four_hour = calculate_features(rows_4h, expected_interval_seconds=14400)
     short_wave = analyze_price_wave(rows_5m)
+    short_wave["fast_momentum"] = analyze_fast_momentum(
+        rows_5m, live_price=live_price
+    )
     long_wave = analyze_long_term_wave(rows_1h)
 
     setup = evaluate_early_setup(
