@@ -39,9 +39,12 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Collect public Nobitex OHLCV sample
+        env:
+          CLOUDFLARE_HISTORY_URL: ${{ secrets.CLOUDFLARE_HISTORY_URL }}
+          CLOUDFLARE_HISTORY_TOKEN: ${{ secrets.CLOUDFLARE_HISTORY_TOKEN }}
         run: |
           python -m research.collect_research_sample \
             --candidate-limit "${{ inputs.candidate_limit }}" \
