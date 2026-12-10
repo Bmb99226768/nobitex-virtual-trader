@@ -4,6 +4,8 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Implemented on `feature/analysis-engine-port`
 
+- Authenticated GitHub Actions state bridge: Worker-only `GET/POST /internal/state`, Bearer-token protection, D1 version-conflict rejection, and strict IRT/wave-state payload validation. It only transfers virtual portfolio state and exposes no real-trading operation.
+
 - Public Nobitex RLS market-data adapter: market stats, UDF candles and order book; prices normalized to toman and symbols restricted to IRT.
 - Cloudflare async Fetch adapter for public market data.
 - Ported scanner intraday indicators and market-structure analysis.
@@ -29,6 +31,8 @@ This document distinguishes implemented code from live-runtime integration.
 - Bounded scan-cycle orchestration in `runtime/scan_cycle.py`: market-universe fetch, persisted-cursor rotation, open-position priority, sequential 5m/1h/4h candle and order-book reads, ordinary/explosive opportunity analysis, stateful wave classification, per-market failure isolation, and returned persistence payload. It intentionally performs no paper orders until risk/fee parameters are finalized.
 
 ## Verified
+
+- Unit suite expanded to 97 tests; run [48532283972](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48532283972) passed on 2026-12-10, including scan-cycle and state-bridge validation tests.
 
 - Public Nobitex API read-only smoke tests previously succeeded for eligible RLS markets, 5m/15m/1h/4h candles and order book.
 - GitHub Actions unit suite on this branch: 91 tests passed in run [48530705562](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48530705562) (2026-12-10), commit `204bbf21db69ba1a22cb2cdbd8c74a0fe97868d8`).
