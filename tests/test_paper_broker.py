@@ -89,6 +89,26 @@ class PaperBrokerTests(unittest.TestCase):
         self.assertEqual(order["status"], "partially_filled")
         self.assertEqual(Decimal(order["filled_quantity"]), Decimal("1"))
 
+    def test_partial_sells_are_aggregated_into_one_completed_trade(self):
+        broker = PaperBroker()
+        broker.submit_market_buy("BTCIRT", book(), budget_toman=1000,
+                                 fee_rate=0, timestamp=100)
+        initial_qty = broker.positions["BTCIRT"].quantity
+        half = initial_qty / 2
+        broker.submit_market_sell("BTCIRT", book(), quantity=half,
+                                  fee_rate=0, timestamp=200)
+        self.assertIn("BTCIRT", broker.positions)
+        self.assertEqual(len(broker.closed_trades), 0)
+        restored = PaperBroker.restore(broker.snapshot())
+        remaining = restored.positions["BTCIRT"].quantity
+        restored.submit_market_sell("BTCIRT", book(), quantity=remaining,
+                                    fee_rate=0, timestamp=300)
+        self.assertNotIn("BTCIRT", restored.positions)
+        self.assertEqual(len(restored.closed_trades), 1)
+        trade = restored.closed_trades[0]
+        self.assertEqual(Decimal(trade["quantity"]), initial_qty)
+        self.assertEqual(trade["partial_exit_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
