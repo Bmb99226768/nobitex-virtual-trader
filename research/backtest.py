@@ -170,18 +170,17 @@ def replay_symbol(
 
         # Signal is evaluated after current candle close. Its fill cannot occur
         # until the next iteration, at that next candle's open.
-        if index < len(rows) - 1:
-            history = rows[:index + 1]
-            decision = signal_fn(symbol, history, row)
-            if not isinstance(decision, Mapping):
-                raise ValueError("signal_fn must return a mapping")
-            action = str(decision.get("action", "hold")).lower()
-            if action not in {"buy", "sell", "hold"}:
-                raise ValueError("signal_fn action must be buy, sell or hold")
-            if action == "buy" and position is None:
-                pending = {"action": "buy"}
-            elif action == "sell" and position is not None:
-                pending = {"action": "sell", "reason": str(decision.get("reason", "signal"))}
+        history = rows[:index + 1]
+        decision = signal_fn(symbol, history, row)
+        if not isinstance(decision, Mapping):
+            raise ValueError("signal_fn must return a mapping")
+        action = str(decision.get("action", "hold")).lower()
+        if action not in {"buy", "sell", "hold"}:
+            raise ValueError("signal_fn action must be buy, sell or hold")
+        if action == "buy" and position is None:
+            pending = {"action": "buy"}
+        elif action == "sell" and position is not None:
+            pending = {"action": "sell", "reason": str(decision.get("reason", "signal"))}
 
     # Force-liquidate any open position at the last close with the same explicit
     # slippage/fee model; do not leave unrealized PnL out of final return.
