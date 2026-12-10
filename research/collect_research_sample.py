@@ -5,6 +5,7 @@ import argparse
 import json
 import time
 import os
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,6 +56,22 @@ def _archive_candles(base_url, token, symbol, resolution, candles, inserted_at):
         try:
             with urlopen(request, timeout=30) as response:
                 result = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            # Include the HTTP status and a short response excerpt for diagnosis.
+            # Never include request headers or the bearer token in the error.
+            try:
+                response_body = exc.read(1000).decode("utf-8", errors="replace")
+            except Exception:
+                response_body = ""
+            response_body = " ".join(response_body.split())[:400]
+            if token:
+                response_body = response_body.replace(token, "[REDACTED]")
+            detail = f"HTTP {exc.code}"
+            if response_body:
+                detail += f": {response_body}"
+            raise HistoricalArchiveWriteError(
+                f"Historical archive write failed for {symbol}/{resolution} ({detail})"
+            ) from None
         except Exception as exc:
             raise HistoricalArchiveWriteError(
                 f"Historical archive write failed for {symbol}/{resolution} "
