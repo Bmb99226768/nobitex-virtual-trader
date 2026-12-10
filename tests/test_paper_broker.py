@@ -1,7 +1,14 @@
 import unittest
+from dataclasses import dataclass
 from decimal import Decimal
 
 from virtual_trader.paper_broker import BrokerError, PaperBroker
+
+
+@dataclass
+class Level:
+    price_toman: str
+    quantity: str
 
 
 def book():
@@ -14,6 +21,16 @@ def book():
 
 
 class PaperBrokerTests(unittest.TestCase):
+    def test_accepts_market_data_orderbook_level_objects(self):
+        broker = PaperBroker()
+        object_book = {
+            "bids": [Level("99", "10"), Level("98", "20")],
+            "asks": [Level("101", "5"), Level("102", "20")],
+        }
+        order = broker.submit_market_buy("BTCIRT", object_book, budget_toman=500,
+                                         fee_rate=0, timestamp=1)
+        self.assertGreater(Decimal(order["filled_quantity"]), 0)
+
     def test_market_buy_walks_asks_and_charges_fee(self):
         broker = PaperBroker()
         order = broker.submit_market_buy("BTCIRT", book(), budget_toman=1000,
