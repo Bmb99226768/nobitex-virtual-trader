@@ -27,6 +27,10 @@ def _candle_dict(candle):
 
 
 
+class HistoricalArchiveWriteError(RuntimeError):
+    """Raised when a durable D1 archive write is not confirmed."""
+
+
 def _archive_candles(base_url, token, symbol, resolution, candles, inserted_at):
     """Send closed candles to the authenticated append-only D1 archive."""
     url = base_url.rstrip("/") + "/internal/history"
@@ -52,12 +56,12 @@ def _archive_candles(base_url, token, symbol, resolution, candles, inserted_at):
             with urlopen(request, timeout=30) as response:
                 result = json.loads(response.read().decode("utf-8"))
         except Exception as exc:
-            raise RuntimeError(
+            raise HistoricalArchiveWriteError(
                 f"Historical archive write failed for {symbol}/{resolution} "
                 f"({type(exc).__name__})"
             ) from None
         if not isinstance(result, dict) or result.get("ok") is not True:
-            raise RuntimeError(f"Historical archive rejected {symbol}/{resolution}")
+            raise HistoricalArchiveWriteError(f"Historical archive rejected {symbol}/{resolution}")
         totals["batches"] += 1
     return totals
 
@@ -157,6 +161,8 @@ def collect_sample(
                     for timeframe, data in bundle.timeframes.items()
                 },
             }
+        except HistoricalArchiveWriteError:
+            raise
         except Exception as exc:
             history_errors[symbol] = f"{type(exc).__name__}: {exc}"
 
