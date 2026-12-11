@@ -1,6 +1,10 @@
 import unittest
+from io import BytesIO
+from urllib.error import HTTPError
 
-from runtime.github_actions_runner import RunnerError, build_state_payload, run_once
+from runtime.github_actions_runner import (
+    RunnerError, _safe_http_error_diagnostics, build_state_payload, run_once,
+)
 from virtual_trader.paper_broker import PaperBroker
 
 
@@ -43,6 +47,21 @@ class RunnerTests(unittest.TestCase):
     def test_requires_https_bridge_and_token(self):
         with self.assertRaises(RunnerError):
             run_once(bridge_url="http://example.test", bridge_token="secret")
+
+    def test_http_error_diagnostics_include_cloudflare_ray_and_redact_token(self):
+        error = HTTPError(
+            "https://worker.example/internal/state",
+            403,
+            "Forbidden",
+            {"CF-Ray": "abc123-test", "Server": "cloudflare",
+             "Content-Type": "text/html"},
+            BytesIO(b"<html>blocked secret-token</html>"),
+        )
+        detail = _safe_http_error_diagnostics(error, "secret-token")
+        self.assertIn("cf-ray=abc123-test", detail)
+        self.assertIn("server=cloudflare", detail)
+        self.assertIn("[redacted]", detail)
+        self.assertNotIn("secret-token", detail)
 
     def test_runner_persists_a_risk_sized_paper_entry(self):
         from decimal import Decimal
