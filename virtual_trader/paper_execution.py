@@ -214,6 +214,38 @@ def execute_paper_cycle(
                 "risk_budget_toman": round(risk_budget, 2),
                 "estimated_loss_toman": round(sizing.estimated_total_loss, 2),
                 "position_value_toman": round(float(sizing.notional), 2),
+                "stop_diagnostics": {
+                    "atr_5m": round(atr, 8),
+                    "support_5m": round(support, 8),
+                    "atr_stop_candidate": round(
+                        entry_reference - atr * cfg.stop_atr_multiple, 8
+                    ),
+                    "support_stop_candidate": round(
+                        support - atr * cfg.support_buffer_atr, 8
+                    ),
+                    "reference_stop_selected": round(stop, 8),
+                    "reference_stop_distance_toman": round(
+                        entry_reference - stop, 8
+                    ),
+                    "reference_stop_distance_percent": round(
+                        (entry_reference - stop) / entry_reference * 100, 6
+                    ),
+                    "reference_stop_distance_atr": round(
+                        (entry_reference - stop) / atr, 6
+                    ),
+                    "actual_fill_stop_price": str(position.stop_price),
+                    "actual_fill_stop_distance_toman": round(
+                        float(position.average_entry_price) - float(position.stop_price), 8
+                    ),
+                    "actual_fill_stop_distance_percent": round(
+                        (float(position.average_entry_price) - float(position.stop_price))
+                        / float(position.average_entry_price) * 100, 6
+                    ),
+                    "actual_fill_stop_distance_atr": round(
+                        (float(position.average_entry_price) - float(position.stop_price))
+                        / atr, 6
+                    ),
+                },
                 "strategy": "explosive" if explosive.get("stage") == "explosive_entry_candidate" else "ordinary",
             })
         except Exception as exc:
