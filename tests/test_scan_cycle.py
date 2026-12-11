@@ -61,6 +61,20 @@ class ScanCycleTests(unittest.TestCase):
         self.assertFalse(result["order_authorized"])
         self.assertEqual(result["paper_orders_executed"], 0)
 
+    def test_default_cycle_scans_entire_eligible_universe(self):
+        client = FakeClient()
+        result = run_scan_cycle(
+            client, now=124, request_delay_seconds=0,
+            analysis_fn=fake_analysis, wave_classifier=fake_wave,
+        )
+        self.assertEqual(result["eligible_market_count"], 3)
+        self.assertEqual(result["selected_market_count"], 3)
+        self.assertEqual(result["scanned_market_count"], 3)
+        self.assertEqual(
+            [item["symbol"] for item in result["results"]],
+            ["AAAIRT", "BBBIRT", "CCCIRT"],
+        )
+
     def test_persists_wave_state_and_keeps_going_after_market_failure(self):
         client = FakeClient()
         original = client.get_candles
