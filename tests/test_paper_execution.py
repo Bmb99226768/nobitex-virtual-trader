@@ -92,6 +92,22 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertEqual(report["paper_orders_executed"], 0)
         self.assertEqual(len(broker.positions), 0)
 
+    def test_explosive_candidate_cannot_bypass_ordinary_buy_confirmation(self):
+        broker = PaperBroker()
+        row = market_row("watch")
+        row["explosive_opportunity"] = {
+            "stage": "explosive_entry_candidate",
+            "score": 5,
+            "entry_authorized": False,
+        }
+        report = execute_paper_cycle(
+            broker, {"results": [row]}, timestamp=10,
+        )
+        self.assertEqual(report["paper_orders_executed"], 0)
+        self.assertEqual(len(broker.positions), 0)
+        self.assertEqual(report["actions"][0]["action"], "entry_blocked")
+        self.assertEqual(report["actions"][0]["ordinary_stage"], "watch")
+
     def test_never_exceeds_three_open_positions(self):
         broker = PaperBroker(max_positions=3)
         rows = []
