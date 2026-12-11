@@ -22,6 +22,31 @@ class RunnerError(RuntimeError):
     pass
 
 
+def _safe_http_error_diagnostics(exc, token):
+    """Return bounded, non-secret response diagnostics for bridge HTTP errors."""
+    headers = getattr(exc, "headers", None)
+    details = []
+    if headers is not None:
+        for name in ("CF-Ray", "Server", "Content-Type", "cf-mitigated",
+                     "cf-error-type", "cf-cache-status"):
+            value = headers.get(name)
+            if value:
+                details.append(f"{name.lower()}={str(value)[:120]}")
+
+    try:
+        body = exc.read(512).decode("utf-8", errors="replace")
+    except Exception:
+        body = ""
+    if body:
+        if token:
+            body = body.replace(str(token), "[redacted]")
+        body = " ".join(body.split())[:240]
+        if body:
+            details.append(f"body={body!r}")
+
+    return "; ".join(details) if details else "no diagnostic response metadata"
+
+
 def _request_json(url, *, method="GET", token, payload=None, timeout=20):
     headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
     body = None
@@ -36,7 +61,8 @@ def _request_json(url, *, method="GET", token, payload=None, timeout=20):
     except HTTPError as exc:
         if exc.code == 409:
             raise RunnerError("D1 state version conflict; cycle stopped without overwriting newer state") from None
-        raise RunnerError(f"State bridge HTTP error: {exc.code}") from None
+        detail = _safe_http_error_diagnostics(exc, token)
+        raise RunnerError(f"State bridge HTTP error: {exc.code}; {detail}") from None
     except (URLError, TimeoutError, OSError):
         raise RunnerError("Could not reach the Cloudflare state bridge") from None
     try:
