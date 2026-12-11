@@ -108,7 +108,7 @@ def build_state_payload(state, scan_result, timestamp, broker_snapshot=None):
 
 
 def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
-             batch_size=8, request_delay_seconds=0.75, now=None,
+             batch_size=162, request_delay_seconds=0.75, now=None,
              market_client=None, request_json=_request_json, bale_sender=_send_bale,
              analysis_fn=None, wave_classifier=None, paper_config=None):
     base = str(bridge_url or "").strip().rstrip("/")
@@ -199,7 +199,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
 
 def main():
     try:
-        batch = int(os.environ.get("SCAN_BATCH_SIZE", "8"))
+        batch = int(os.environ.get("SCAN_BATCH_SIZE", "162"))
         delay = float(os.environ.get("NOBITEX_REQUEST_DELAY_SECONDS", "0.75"))
         run_once(
             bridge_url=os.environ.get("CLOUDFLARE_STATE_URL", ""),
