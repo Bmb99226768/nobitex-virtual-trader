@@ -28,57 +28,78 @@ def _number(value: Decimal) -> str:
     return format(value, "f")
 
 
+async def _dispatch_paper_cycle(env, trigger: str) -> None:
+    """Dispatch the paper-only GitHub Actions workflow; never trades on-exchange."""
+    token = str(getattr(env, "GITHUB_ACTIONS_TOKEN", "") or "")
+    if not token:
+        raise RuntimeError("GITHUB_ACTIONS_TOKEN secret is not configured")
+
+    url = (
+        "https://api.github.com/repos/Bmb99226768/nobitex-virtual-trader/"
+        "actions/workflows/virtual-trader-cycle.yml/dispatches"
+    )
+    payload = {"ref": "main", "inputs": {"batch_size": "162"}}
+    response = await fetch(
+        url,
+        method="POST",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json",
+            "User-Agent": "NobitexVirtualTrader-Cloudflare/1.0",
+        },
+        body=json.dumps(payload, separators=(",", ":")),
+    )
+    if response.status != 204:
+        try:
+            detail = " ".join((await response.text()).split())[:300]
+        except Exception:
+            detail = "response body unavailable"
+        detail = detail.replace(token, "[redacted]") if token else detail
+        raise RuntimeError(
+            f"GitHub workflow dispatch failed: HTTP {response.status}; {detail}"
+        )
+    print(f"GitHub paper cycle dispatched successfully; trigger={trigger}; batch_size=162")
+
+
 class Default(WorkerEntrypoint):
     async def scheduled(self, controller, env, ctx):
-        """Dispatch one paper-only analysis cycle to GitHub Actions.
-
-        This handler remains dormant until a Cron Trigger is explicitly
-        configured for the Worker. It never places exchange orders.
-        """
-        token = str(getattr(env, "GITHUB_ACTIONS_TOKEN", "") or "")
-        if not token:
-            raise RuntimeError("GITHUB_ACTIONS_TOKEN secret is not configured")
-
-        url = (
-            "https://api.github.com/repos/Bmb99226768/nobitex-virtual-trader/"
-            "actions/workflows/virtual-trader-cycle.yml/dispatches"
-        )
-        payload = {
-            "ref": "main",
-            "inputs": {"batch_size": "162"},
-        }
-        response = await fetch(
-            url,
-            method="POST",
-            headers={
-                "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {token}",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "Content-Type": "application/json",
-                "User-Agent": "NobitexVirtualTrader-Cloudflare/1.0",
-            },
-            body=json.dumps(payload, separators=(",", ":")),
-        )
-        if response.status != 204:
-            try:
-                detail = " ".join((await response.text()).split())[:300]
-            except Exception:
-                detail = "response body unavailable"
-            # Never include the authorization token in logs or raised errors.
-            if token:
-                detail = detail.replace(token, "[redacted]")
-            raise RuntimeError(
-                f"GitHub workflow dispatch failed: HTTP {response.status}; {detail}"
-            )
-
-        print(
-            "GitHub paper cycle dispatched successfully; "
-            f"cron={getattr(controller, 'cron', 'unknown')}; batch_size=162"
-        )
+        """Cron entrypoint; dormant until a Cron Trigger is configured."""
+        await _dispatch_paper_cycle(env, f"cron:{getattr(controller, 'cron', 'unknown')}")
 
     async def fetch(self, request):
         # Workers Request.url is absolute (scheme + host + path).
         path = request_path(request.url)
+
+        if path in {"/internal/dispatch-test", "/internal/dispatch-test/"}:
+            if request.method != "POST":
+                return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
+            token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
+            supplied = str(request.headers.get("Authorization", "") or "")
+            expected = f"Bearer {token}" if token else ""
+            if not token or not hmac.compare_digest(supplied, expected):
+                return _json_response({"ok": False, "error": "unauthorized"}, 401)
+            try:
+                await _dispatch_paper_cycle(self.env, "manual_test")
+                return _json_response({
+                    "ok": True,
+                    "dispatched": True,
+                    "workflow": "virtual-trader-cycle.yml",
+                    "ref": "main",
+                    "batch_size": 162,
+                    "mode": "paper_only",
+                    "trading_enabled": False,
+                    "cron_enabled": False,
+                }, 202)
+            except RuntimeError as exc:
+                # The dispatch helper redacts its GitHub credential before raising.
+                print(f"Manual GitHub dispatch test failed: {exc}")
+                return _json_response({
+                    "ok": False,
+                    "error": "github_dispatch_failed",
+                    "detail": str(exc)[:400],
+                }, 502)
 
         if path in {"/internal/history", "/internal/history/"}:
             token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
