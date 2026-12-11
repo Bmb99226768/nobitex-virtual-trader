@@ -45,6 +45,18 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertIsNotNone(position.stop_price)
         self.assertLess(position.stop_price, position.average_entry_price)
         self.assertLessEqual(position.total_entry_cost, Decimal("1666667"))
+        diagnostics = report["actions"][0]["stop_diagnostics"]
+        self.assertEqual(diagnostics["atr_5m"], 100.0)
+        self.assertEqual(diagnostics["support_5m"], 11800.0)
+        self.assertEqual(diagnostics["atr_stop_candidate"], 11810.0)
+        self.assertEqual(diagnostics["support_stop_candidate"], 11775.0)
+        self.assertEqual(diagnostics["reference_stop_selected"], 11810.0)
+        self.assertGreater(diagnostics["reference_stop_distance_toman"], 0)
+        self.assertGreater(diagnostics["actual_fill_stop_distance_percent"], 0)
+        self.assertAlmostEqual(
+            diagnostics["actual_fill_stop_distance_atr"],
+            diagnostics["actual_fill_stop_distance_toman"] / 100.0,
+        )
 
     def test_existing_position_is_closed_when_its_stop_is_hit(self):
         broker = PaperBroker()
