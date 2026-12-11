@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from market_data.cloudflare_worker import CloudflareNobitexPublicMarketData
 from market_data.nobitex_public import MarketDataError
-from workers import Response, WorkerEntrypoint
+from workers import Response, WorkerEntrypoint, fetch
 
 from worker_utils import request_path
 
@@ -29,6 +29,53 @@ def _number(value: Decimal) -> str:
 
 
 class Default(WorkerEntrypoint):
+    async def scheduled(self, controller, env, ctx):
+        """Dispatch one paper-only analysis cycle to GitHub Actions.
+
+        This handler remains dormant until a Cron Trigger is explicitly
+        configured for the Worker. It never places exchange orders.
+        """
+        token = str(getattr(env, "GITHUB_ACTIONS_TOKEN", "") or "")
+        if not token:
+            raise RuntimeError("GITHUB_ACTIONS_TOKEN secret is not configured")
+
+        url = (
+            "https://api.github.com/repos/Bmb99226768/nobitex-virtual-trader/"
+            "actions/workflows/virtual-trader-cycle.yml/dispatches"
+        )
+        payload = {
+            "ref": "main",
+            "inputs": {"batch_size": "162"},
+        }
+        response = await fetch(
+            url,
+            method="POST",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {token}",
+                "X-GitHub-Api-Version": "2026-03-10",
+                "Content-Type": "application/json",
+                "User-Agent": "NobitexVirtualTrader-Cloudflare/1.0",
+            },
+            body=json.dumps(payload, separators=(",", ":")),
+        )
+        if response.status != 204:
+            try:
+                detail = " ".join((await response.text()).split())[:300]
+            except Exception:
+                detail = "response body unavailable"
+            # Never include the authorization token in logs or raised errors.
+            if token:
+                detail = detail.replace(token, "[redacted]")
+            raise RuntimeError(
+                f"GitHub workflow dispatch failed: HTTP {response.status}; {detail}"
+            )
+
+        print(
+            "GitHub paper cycle dispatched successfully; "
+            f"cron={getattr(controller, 'cron', 'unknown')}; batch_size=162"
+        )
+
     async def fetch(self, request):
         # Workers Request.url is absolute (scheme + host + path).
         path = request_path(request.url)
