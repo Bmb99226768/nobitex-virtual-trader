@@ -1,9 +1,10 @@
 import unittest
 from io import BytesIO
 from urllib.error import HTTPError
+from unittest.mock import patch
 
 from runtime.github_actions_runner import (
-    RunnerError, _safe_http_error_diagnostics, build_state_payload, run_once,
+    RunnerError, _request_json, _safe_http_error_diagnostics, build_state_payload, run_once,
 )
 from virtual_trader.paper_broker import PaperBroker
 
@@ -47,6 +48,31 @@ class RunnerTests(unittest.TestCase):
     def test_requires_https_bridge_and_token(self):
         with self.assertRaises(RunnerError):
             run_once(bridge_url="http://example.test", bridge_token="secret")
+
+    def test_state_bridge_request_uses_explicit_user_agent(self):
+        captured = {}
+
+        class Response:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b'{"ok": true}'
+
+        def fake_urlopen(request, timeout):
+            captured["user_agent"] = request.get_header("User-agent")
+            return Response()
+
+        with patch("runtime.github_actions_runner.urlopen", side_effect=fake_urlopen):
+            result = _request_json("https://worker.example/internal/state", token="secret")
+
+        self.assertEqual(captured["user_agent"], "NobitexVirtualTrader/1.0")
+        self.assertTrue(result["ok"])
 
     def test_http_error_diagnostics_include_cloudflare_ray_and_redact_token(self):
         error = HTTPError(
