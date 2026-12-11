@@ -46,7 +46,7 @@ def run_scan_cycle(
     open_positions=(),
     wave_states: dict | None = None,
     now: int | None = None,
-    batch_size: int = 8,
+    batch_size: int = 162,
     request_delay_seconds: float = 0.75,
     sleep: Callable[[float], None] = time.sleep,
     analysis_fn=analyze_market_snapshot,
