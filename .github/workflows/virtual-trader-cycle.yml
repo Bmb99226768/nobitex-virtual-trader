@@ -25,6 +25,8 @@ jobs:
       CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_HISTORY_TOKEN }}
       SCAN_BATCH_SIZE: ${{ inputs.batch_size }}
       NOBITEX_REQUEST_DELAY_SECONDS: "0.75"
+      BALE_BOT_TOKEN: ""
+      BALE_CHAT_ID: ""
     steps:
       - name: Checkout feature branch runtime
         uses: actions/checkout@v4
