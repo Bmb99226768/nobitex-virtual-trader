@@ -152,7 +152,16 @@ def execute_paper_cycle(
             break
         ordinary = row.get("ordinary_opportunity") or {}
         explosive = row.get("explosive_opportunity") or {}
-        if ordinary.get("stage") != "entry_candidate" and explosive.get("stage") != "explosive_entry_candidate":
+        # Explosive momentum is watch/alert evidence only. It must never
+        # bypass the ordinary strategy's full multi-timeframe BUY confirmation.
+        if ordinary.get("stage") != "entry_candidate":
+            if explosive.get("stage") == "explosive_entry_candidate":
+                actions.append({
+                    "symbol": symbol,
+                    "action": "entry_blocked",
+                    "reason": "موتور انفجاری به‌تنهایی مجوز خرید ندارد؛ تأیید نهایی استراتژی اصلی لازم است",
+                    "ordinary_stage": ordinary.get("stage", "missing"),
+                })
             continue
         analysis, book = row.get("analysis") or {}, row.get("order_book") or {}
         atr, support, _ = _frame_values(analysis)
