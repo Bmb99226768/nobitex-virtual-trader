@@ -48,7 +48,11 @@ def _safe_http_error_diagnostics(exc, token):
 
 
 def _request_json(url, *, method="GET", token, payload=None, timeout=20):
-    headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
+    headers = {
+        "Accept": "application/json",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "NobitexVirtualTrader/1.0",
+    }
     body = None
     if payload is not None:
         headers["Content-Type"] = "application/json"
