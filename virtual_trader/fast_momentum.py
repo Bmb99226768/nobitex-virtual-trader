@@ -77,6 +77,34 @@ def analyze_fast_momentum(candles, *, live_price=None):
     baseline = [row["volume"] for row in rows[-21:-1]]
     median_volume = statistics.median(baseline) if baseline else 0
     result["rvol5m"] = round(last["volume"] / median_volume, 3) if median_volume > 0 else None
+
+    # Compare consecutive closed-candle volume blocks, not just one noisy bar.
+    recent3, prior3 = rows[-3:], rows[-6:-3]
+    recent_volume = statistics.fmean(row["volume"] for row in recent3)
+    prior_volume = statistics.fmean(row["volume"] for row in prior3)
+    result["volume_trend_ratio_3v3"] = (
+        round(recent_volume / prior_volume, 3) if prior_volume > 0 else None
+    )
+    pressure_volume = total_volume = 0.0
+    for row in rows[-6:]:
+        span = row["high"] - row["low"]
+        if span <= 0:
+            continue
+        # OHLCV cannot reveal actual buyer-initiated volume. This signed
+        # candle-pressure proxy weights volume by body direction and close location.
+        body_pressure = (row["close"] - row["open"]) / span
+        close_pressure = 2 * ((row["close"] - row["low"]) / span) - 1
+        pressure_volume += row["volume"] * (0.7 * body_pressure + 0.3 * close_pressure)
+        total_volume += row["volume"]
+    pressure = pressure_volume / total_volume if total_volume > 0 else None
+    result["buy_pressure_proxy"] = round((pressure + 1) / 2, 3) if pressure is not None else None
+    result["volume_demand_confirmed"] = bool(
+        result["volume_trend_ratio_3v3"] is not None
+        and result["volume_trend_ratio_3v3"] >= 1.10
+        and result["buy_pressure_proxy"] is not None
+        and result["buy_pressure_proxy"] >= 0.55
+    )
+
     candle_range = last["high"] - last["low"]
     if candle_range > 0:
         result["close_location"] = round(
@@ -98,7 +126,11 @@ def analyze_fast_momentum(candles, *, live_price=None):
     )
     corroboration = []
     if result["rvol5m"] is not None and result["rvol5m"] >= 1.35:
-        corroboration.append("افزایش حجم")
+        corroboration.append("افزایش حجم کندل اخیر")
+    if result["volume_demand_confirmed"]:
+        corroboration.append("رشد پیوسته حجم همراه با فشار خرید مثبت")
+    elif result["volume_trend_ratio_3v3"] is not None:
+        result["reasons"].append("افزایش حجم یا فشار خرید هنوز تأیید نشده")
     if result["acceleration5m"] is not None and result["acceleration5m"] >= 0.25:
         corroboration.append("افزایش شتاب")
     if (result["close_location"] is not None
