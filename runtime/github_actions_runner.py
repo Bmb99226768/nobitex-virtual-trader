@@ -166,6 +166,19 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
     broker = PaperBroker.restore(state["broker_snapshot"])
     open_positions = tuple(broker.positions.keys())
     client = market_client or NobitexPublicMarketData()
+
+    # Progress notifications let the user see the cycle start before market
+    # discovery begins. Delivery failure must never stop paper analysis.
+    start_notice = (
+        "🔄 شروع چرخه معامله‌گر مجازی نوبیتکس\\n"
+        f"سرمایه مجازی اولیه: {broker.initial_cash:,.0f} تومان\\n"
+        f"موقعیت‌های باز: {len(open_positions)} از {broker.max_positions}\\n"
+        "در حال دریافت فهرست بازارهای تومانی و جست‌وجوی فرصت‌ها هستم..."
+    )
+    start_notice_result = bale_sender(
+        start_notice, token=bale_token, chat_id=bale_chat_id
+    )
+
     scan = run_scan_cycle(
         client,
         last_scanned_symbol=state.get("last_scanned_symbol"),
@@ -213,6 +226,28 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
     if saved.get("saved") is not True:
         raise RunnerError("Cloudflare did not confirm durable state save")
 
+    # Send a compact cycle summary after durable state is committed.
+    open_lines = []
+    for symbol, position in broker.positions.items():
+        open_lines.append(
+            f"{symbol}: {position.quantity} واحد، میانگین خرید "
+            f"{position.average_entry_price} تومان، حد ضرر {position.stop_price} تومان"
+        )
+    completed_notice = (
+        "✅ چرخه اسکن و معامله مجازی تمام شد\\n"
+        f"بازارهای واجد شرایط: {scan['eligible_market_count']}\\n"
+        f"بازارهای بررسی‌شده: {scan['scanned_market_count']}\\n"
+        f"خطای دریافت/تحلیل بازار: {scan['failed_market_count']}\\n"
+        f"هشدارهای شناسایی‌شده: {len(scan['alerts'])}\\n"
+        f"سفارش‌های مجازی اجراشده: {execution['paper_orders_executed']}\\n"
+        f"موقعیت‌های باز: {len(broker.positions)} از {broker.max_positions}\\n"
+        + ("موقعیت‌ها:\\n" + "\\n".join(open_lines) if open_lines else "موقعیت بازی وجود ندارد.")
+        + "\\nهیچ سفارش واقعی به نوبیتکس ارسال نشده است."
+    )
+    completion_notice_result = bale_sender(
+        completed_notice, token=bale_token, chat_id=bale_chat_id
+    )
+
     summary = {
         "ok": True,
         "mode": "paper_analysis_only",
@@ -223,6 +258,8 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "failed_markets": scan["failed_market_count"],
         "state_version": saved.get("version"),
         "alerts_generated": len(scan["alerts"]),
+        "scan_start_notice_sent": bool(start_notice_result.get("sent")),
+        "scan_completion_notice_sent": bool(completion_notice_result.get("sent")),
         "alerts_sent": sent,
         "alerts_failed": failed,
         "paper_orders_executed": execution["paper_orders_executed"],
