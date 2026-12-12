@@ -113,6 +113,8 @@ def execute_paper_cycle(
         activation_atr=cfg.trailing_activation_atr,
         trail_atr_multiple=cfg.trailing_atr_multiple,
         structure_buffer_atr=cfg.structure_buffer_atr,
+        break_even_activation_r=1.0,
+        break_even_exit_slippage_rate=cfg.exit_slippage_rate,
     )
     actions, errors = [], []
     orders_before = len(broker.orders)
@@ -215,6 +217,7 @@ def execute_paper_cycle(
                 support_buffer_atr=cfg.support_buffer_atr,
             )
             position.stop_price = Decimal(str(actual_stop))
+            position.initial_stop_price = Decimal(str(actual_stop))
             actions.append({
                 "symbol": symbol, "action": "buy_" + order["status"],
                 "quantity": order["filled_quantity"],
