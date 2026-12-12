@@ -92,9 +92,9 @@ jobs:
                   skipped[symbol] = "not_an_IRT_market"
                   continue
               frames = market.get("timeframes") or {}
-              five = (frames.get("5") or {}).get("candles") or []
-              hourly = (frames.get("60") or {}).get("candles") or []
-              four_hour = (frames.get("240") or {}).get("candles") or []
+              five = (frames.get("5m") or frames.get("5") or {}).get("candles") or []
+              hourly = (frames.get("1h") or frames.get("60") or {}).get("candles") or []
+              four_hour = (frames.get("4h") or frames.get("240") or {}).get("candles") or []
               if len(five) < 100 or len(hourly) < 30 or len(four_hour) < 30:
                   skipped[symbol] = "insufficient_multitimeframe_history"
                   continue
