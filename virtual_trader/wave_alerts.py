@@ -51,7 +51,17 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         or (h2 is not None and h2 >= 3.5)
         or (h3 is not None and h3 >= 4.5)
     )
-    momentum = fast_impulse or legacy_impulse
+    explosive = analysis.get("explosive_momentum") or {}
+    explosive_returns = explosive.get("returns") or {}
+    r4 = _number(explosive_returns.get("240m"))
+    r5 = _number(explosive_returns.get("300m"))
+    r6 = _number(explosive_returns.get("360m"))
+    extended_impulse = (
+        (r4 is not None and r4 >= 8.0)
+        or (r5 is not None and r5 >= 12.0)
+        or (r6 is not None and r6 >= 16.0)
+    )
+    momentum = fast_impulse or legacy_impulse or extended_impulse
     score = sum(1 for v in (h1, h2, h3, d1, d2, d3, d4) if v is not None and v > 0)
     score += sum(1 for v in fast_windows.values() if _number(v) is not None and v > 0)
     score += len(fast.get("corroboration") or [])
@@ -69,6 +79,9 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         late_stage = (
             (h2 is not None and h2 >= 12.0)
             or (h1 is not None and h1 >= 10.0)
+            or (r4 is not None and r4 >= 12.0)
+            or (r5 is not None and r5 >= 18.0)
+            or (r6 is not None and r6 >= 25.0)
         )
         alert_type = "wave_acceleration_late" if late_stage else "wave_start"
         move_text = (
@@ -79,6 +92,9 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         fast_text = []
         for key in ("5m", "10m", "15m", "30m"):
             value = _number(fast_windows.get(key))
+            if value is not None:
+                fast_text.append(f"{key} {value:+.2f}٪")
+        for key, value in (("4h", r4), ("5h", r5), ("6h", r6)):
             if value is not None:
                 fast_text.append(f"{key} {value:+.2f}٪")
         volume = _number(fast.get("rvol5m"))
