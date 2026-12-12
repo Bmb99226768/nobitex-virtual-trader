@@ -48,10 +48,14 @@ class FakeClient:
     def get_toman_markets(self):
         return tuple(self.markets)
 
-    def get_candles(self, symbol, resolution, count, *, to_timestamp=None):
+    def get_candles(self, symbol, resolution, count, *, to_timestamp=None, page=1):
         rows = [r for r in self.data[(symbol, resolution)]
                 if to_timestamp is None or r.timestamp <= to_timestamp]
-        return tuple(rows[-count:])
+        end = len(rows) - (page - 1) * count
+        if end <= 0:
+            return ()
+        start = max(0, end - count)
+        return tuple(rows[start:end])
 
 
 class ResearchCollectorTests(unittest.TestCase):
