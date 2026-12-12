@@ -20,10 +20,12 @@ class NobitexHistoryTests(unittest.TestCase):
         rows = [candle(t) for t in (300, 600, 900, 1200, 1500)]
         calls = []
 
-        def fetch(symbol, resolution, count, to_timestamp):
-            calls.append(to_timestamp)
+        def fetch(symbol, resolution, count, to_timestamp, page):
+            calls.append((to_timestamp, page))
             eligible = [row for row in rows if row["time"] <= to_timestamp]
-            return eligible[-count:]
+            end = len(eligible) - (page - 1) * count
+            start = max(0, end - count)
+            return eligible[start:end]
 
         result = download_history(
             "abcIRT", "5", 5, fetch_page=fetch, page_size=2,
@@ -31,7 +33,7 @@ class NobitexHistoryTests(unittest.TestCase):
         )
         self.assertEqual([x["time"] for x in result.candles], [300, 600, 900, 1200, 1500])
         self.assertEqual(result.pages_fetched, 3)
-        self.assertEqual(calls, [1500, 1199, 599])
+        self.assertEqual(calls, [(1500, 1), (1500, 2), (1500, 3)])
         self.assertTrue(result.complete)
         self.assertEqual(result.missing_intervals, ())
         self.assertEqual(result.termination_reason, "target_reached")
@@ -40,9 +42,11 @@ class NobitexHistoryTests(unittest.TestCase):
     def test_short_api_history_has_explicit_empty_page_reason(self):
         rows = [candle(t) for t in (300, 600, 900)]
 
-        def fetch(symbol, resolution, count, to_timestamp):
+        def fetch(symbol, resolution, count, to_timestamp, page):
             eligible = [row for row in rows if row["time"] <= to_timestamp]
-            return eligible[-count:]
+            end = len(eligible) - (page - 1) * count
+            start = max(0, end - count)
+            return eligible[start:end]
 
         result = download_history(
             "abcIRT", "5", 5, fetch_page=fetch, page_size=2,
@@ -124,6 +128,7 @@ class NobitexHistoryTests(unittest.TestCase):
         candles = client.get_candles("ABCIRT", "5", 1, to_timestamp=4000)
         self.assertEqual(captured["to"], "4000")
         self.assertEqual(captured["countback"], "1")
+        self.assertEqual(captured["page"], "1")
         self.assertEqual(candles[0].close_toman, 10050)
 
     def test_public_client_rejects_invalid_historical_to_timestamp(self):
