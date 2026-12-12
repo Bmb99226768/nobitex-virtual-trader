@@ -37,7 +37,9 @@ class ExplosiveEntryTests(unittest.TestCase):
     def test_detects_early_price_volume_breakout_and_demand(self):
         result = assess_explosive_entry(candles(), book())
         self.assertEqual(result["stage"], "explosive_candidate")
-        self.assertIn("افزایش غیرعادی حجم", result["confirmations"])
+        self.assertIn("افزایش غیرعادی حجم کندل اخیر", result["confirmations"])
+        self.assertIn("افزایش پیوسته حجم همراه با فشار خرید مثبت", result["confirmations"])
+        self.assertTrue(result["volume_demand_confirmed"])
         self.assertFalse(result["entry_authorized"])
 
     def test_does_not_chase_already_parabolic_two_hour_move(self):
