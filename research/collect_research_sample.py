@@ -88,6 +88,7 @@ def collect_sample(
     *,
     candidate_limit=15,
     count_per_group=3,
+    all_markets=False,
     request_delay=1.0,
     candles_5m=3000,
     candles_1h=500,
@@ -96,7 +97,7 @@ def collect_sample(
     clock=time.time,
     sleep=time.sleep,
 ):
-    if candidate_limit < count_per_group * 3 or candidate_limit > 50:
+    if not all_markets and (candidate_limit < count_per_group * 3 or candidate_limit > 50):
         raise ValueError("candidate_limit must be >= 3 * count_per_group and <= 50")
     if request_delay < 0:
         raise ValueError("request_delay cannot be negative")
@@ -105,11 +106,11 @@ def collect_sample(
     client = client or NobitexPublicMarketData()
     markets = [m for m in client.get_toman_markets() if not m.is_closed]
     markets.sort(key=lambda m: m.volume_quote_toman, reverse=True)
-    candidates = markets[:candidate_limit]
+    candidates = markets if all_markets else markets[:candidate_limit]
 
     candidate_candles = {}
     candidate_errors = {}
-    for market in candidates:
+    for market in (() if all_markets else candidates):
         try:
             rows = client.get_candles(market.symbol, "5", 500)
             candidate_candles[market.symbol] = [
@@ -119,13 +120,15 @@ def collect_sample(
             candidate_errors[market.symbol] = f"{type(exc).__name__}: {exc}"
         sleep(request_delay)
 
-    selected = select_behavioral_sample(
+    selected = {} if all_markets else select_behavioral_sample(
         candidate_candles, count_per_group=count_per_group,
     )
     end_timestamp = int(clock())
-    selected_symbols = [
-        item["symbol"] for group in selected.values() for item in group
-    ]
+    selected_symbols = (
+        [market.symbol for market in candidates]
+        if all_markets else
+        [item["symbol"] for group in selected.values() for item in group]
+    )
     target_counts = {
         "5": candles_5m, "60": candles_1h, "240": candles_4h,
     }
@@ -197,7 +200,8 @@ def collect_sample(
             "end_timestamp": end_timestamp,
             "quote_currency": "IRT",
             "price_filter_toman_exclusive": [1000, 500000],
-            "candidate_limit_by_quote_volume": candidate_limit,
+            "market_selection_mode": "all_eligible_markets" if all_markets else "top_quote_volume_behavior_sample",
+            "candidate_limit_by_quote_volume": None if all_markets else candidate_limit,
             "count_per_behavior_group": count_per_group,
             "target_counts": target_counts,
             "request_delay_seconds": request_delay,
@@ -222,6 +226,7 @@ def collect_sample(
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate-limit", type=int, default=15)
+    parser.add_argument("--all-markets", action="store_true", help="Collect every currently eligible open IRT market; bypass behavioral sampling")
     parser.add_argument("--count-per-group", type=int, default=3)
     parser.add_argument("--request-delay", type=float, default=1.0)
     parser.add_argument("--candles-5m", type=int, default=3000)
@@ -233,6 +238,7 @@ def main():
     result = collect_sample(
         candidate_limit=args.candidate_limit,
         count_per_group=args.count_per_group,
+        all_markets=args.all_markets,
         request_delay=args.request_delay,
         candles_5m=args.candles_5m,
         candles_1h=args.candles_1h,
