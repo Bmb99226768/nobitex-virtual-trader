@@ -47,6 +47,8 @@ class NobitexHistoryTests(unittest.TestCase):
         def fetch(symbol, resolution, count, to_timestamp, page):
             eligible = [row for row in rows if row["time"] <= to_timestamp]
             end = len(eligible) - (page - 1) * count
+            if end <= 0:
+                return ()
             start = max(0, end - count)
             return eligible[start:end]
 
