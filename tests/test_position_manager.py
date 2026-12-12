@@ -35,6 +35,34 @@ class PositionManagerTests(unittest.TestCase):
             order_book=book(), fee_rate=0, timestamp=3, config=self.config)
         self.assertGreaterEqual(Decimal(result2["stop_price"]), old_stop)
 
+    def test_stop_moves_to_net_break_even_after_one_r_and_never_down(self):
+        position = self.broker.positions["BTCIRT"]
+        position.stop_price = Decimal("90")
+        position.initial_stop_price = Decimal("90")
+        first = supervise_position(
+            self.broker, "BTCIRT", current_price=132, atr=20,
+            support_price=80, confirmed_swing_low=90,
+            order_book=book(), fee_rate=0, timestamp=20, config=self.config,
+        )
+        self.assertEqual(first["status"], "holding")
+        self.assertGreater(Decimal(first["stop_price"]), position.average_entry_price)
+        self.assertGreaterEqual(
+            Decimal(first["stop_price"]),
+            position.average_entry_price / Decimal("0.999"),
+        )
+        restored = PaperBroker.restore(self.broker.snapshot())
+        self.assertEqual(
+            restored.positions["BTCIRT"].initial_stop_price,
+            Decimal("90"),
+        )
+        second = supervise_position(
+            self.broker, "BTCIRT", current_price=109, atr=20,
+            support_price=80, confirmed_swing_low=90,
+            order_book=book(), fee_rate=0, timestamp=21, config=self.config,
+        )
+        self.assertEqual(second["status"], "exit_submitted")
+        self.assertNotIn("BTCIRT", self.broker.positions)
+
     def test_stop_trigger_uses_current_bid_book_for_exit(self):
         result = supervise_position(
             self.broker, "BTCIRT", current_price=80, atr=2,
