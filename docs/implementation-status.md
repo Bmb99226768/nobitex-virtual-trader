@@ -32,7 +32,7 @@ This document distinguishes implemented code from live-runtime integration.
 - D1 paper-broker repository adapter: restores the complete broker state and persists portfolio, open positions, strategy identity, original/trailing stop state, stop/explosive flags, orders, fills, completed trades and stateful early-wave alert records. Multi-table saves use D1 atomic batches with an optimistic-version CHECK guard; stale concurrent writers roll back. Orders are upserted only when changed, and fills/trades are deduplicated by stable hashes.
 - D1 adapter tests apply both migrations to SQLite and verify restart restoration, partial-exit aggregation, stop-state persistence, wave-alert state recovery, duplicate prevention and stale-writer rollback.
 
-- Bounded scan-cycle orchestration in `runtime/scan_cycle.py`: market-universe fetch, persisted-cursor rotation, open-position priority, sequential 5m/1h/4h candle and order-book reads, ordinary/explosive opportunity analysis, stateful wave classification, per-market failure isolation, and returned persistence payload. It intentionally performs no paper orders until risk/fee parameters are finalized.
+- Bounded scan-cycle orchestration in `runtime/scan_cycle.py`: market-universe fetch, persisted-cursor rotation, open-position priority, sequential 5m/1h/4h candle and order-book reads, ordinary/explosive opportunity analysis, stateful wave classification, per-market failure isolation, and returned persistence payload. `runtime/github_actions_runner.py` connects this cycle to the paper broker, persists the simulated portfolio through the Worker bridge, and reports simulated fills only after a confirmed durable save.
 
 ## Verified
 
@@ -49,10 +49,10 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Not complete / not yet verified
 
-- Manual runner workflow is present at `.github/workflows/virtual-trader-cycle.yml`; it requires private Cloudflare bridge secrets and is not scheduled. Setup prerequisites are documented in `docs/github-actions-runner.md`.
+- Manual runner workflow is present at `.github/workflows/virtual-trader-cycle.yml` on `main`; it checks out `feature/analysis-engine-port`, requires `CLOUDFLARE_STATE_URL` and `CLOUDFLARE_STATE_TOKEN` secrets, and is not scheduled. The default-branch workflow now uses the same secret names as the feature-branch runtime.
 
-- The D1 repository adapter is implemented but not yet wired into the Worker cycle. No live D1 database ID/binding has been configured, and the two migrations have not been applied to the user's remote Cloudflare database. The adapter's tests use SQLite semantics; a live Cloudflare D1 binding test remains necessary.
-- The bounded market-rotation selector, position-first scan orchestration and D1 cursor are now connected in a testable cycle. The production runner, durable bridge invocation, rate-limit tuning and live scheduled execution remain unfinished. The cursor advances only through the contiguous successful prefix of non-priority markets; a failed symbol is not skipped even when later symbols in the same batch succeed.
+- The D1 repository adapter is wired through `runtime/state_bridge.py` into the Worker `/internal/state` routes. `wrangler.jsonc` contains a D1 database ID and `DB` binding, but the existence/accessibility of that remote database and application of migrations `0001`–`0004` have not been verified. Adapter tests use SQLite semantics; a live Cloudflare D1 binding and restart/recovery test remains necessary.
+- The bounded market-rotation selector, position-first scan orchestration and D1 cursor are connected in the paper runner. A real GitHub Actions cycle against the deployed Worker, rate-limit tuning and scheduled execution remain unverified. The cursor advances only through the contiguous successful prefix of non-priority markets; a failed symbol is not skipped even when later symbols in the same batch succeed.
 - Limit-order lifecycle (resting, expiry, cancellation and conservative queue assumptions) is not yet implemented. Current broker supports order-book market execution and partial fills.
 - Position-level partial exits are aggregated by the broker and restored through the D1 adapter. A live Cloudflare restart/recovery test is still outstanding.
 - Bale credentials/chat ID are not configured or tested against a real chat.
