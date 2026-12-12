@@ -21,9 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      CLOUDFLARE_STATE_URL: ${{ secrets.CLOUDFLARE_HISTORY_URL }}
-      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_HISTORY_TOKEN }}
-      SCAN_BATCH_SIZE: ${{ inputs.batch_size }}
+      CLOUDFLARE_STATE_URL: ${{ secrets.CLOUDFLARE_STATE_URL }}
+      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_STATE_TOKEN }}
+      SCAN_BATCH_SIZE: ${{ inputs.batch_size || '162' }}
       NOBITEX_REQUEST_DELAY_SECONDS: "0.75"
       BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
       BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
