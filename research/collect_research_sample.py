@@ -131,10 +131,14 @@ def collect_sample(
     }
     bundles = {}
     history_errors = {}
-    archive_base = os.environ.get("CLOUDFLARE_HISTORY_URL", "").strip()
-    archive_token = os.environ.get("CLOUDFLARE_HISTORY_TOKEN", "").strip()
-    if bool(archive_base) != bool(archive_token):
-        raise RuntimeError("Both Cloudflare history archive secrets must be configured together")
+    # Keep the research artifact self-contained by default. D1 archival is
+    # deliberately opt-in: one HTTP request per small candle batch can exceed
+    # Worker CPU limits when thousands of historical candles are collected.
+    archive_enabled = os.environ.get("ENABLE_CLOUDFLARE_HISTORY_ARCHIVE", "").strip().lower() == "true"
+    archive_base = os.environ.get("CLOUDFLARE_HISTORY_URL", "").strip() if archive_enabled else ""
+    archive_token = os.environ.get("CLOUDFLARE_HISTORY_TOKEN", "").strip() if archive_enabled else ""
+    if archive_enabled and (not archive_base or not archive_token):
+        raise RuntimeError("Cloudflare history archive opt-in requires both archive secrets")
     archive_summary = {}
 
     def fetch_page(symbol, resolution, count, to_timestamp):
