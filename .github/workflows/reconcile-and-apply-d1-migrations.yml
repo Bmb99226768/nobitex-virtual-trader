@@ -1,0 +1,56 @@
+name: Reconcile verified D1 schema and apply remaining migration
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-d1-migrations
+  cancel-in-progress: false
+
+jobs:
+  reconcile-and-apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
+    steps:
+      - name: Checkout project runtime
+        uses: actions/checkout@v4
+        with:
+          ref: feature/analysis-engine-port
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify Cloudflare token
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/user/tokens/verify")"
+          echo "$response" | jq -e '.success == true and .result.status == "active"'
+
+      - name: Reconcile only migrations whose full schema is already present
+        run: |
+          npx --yes wrangler@4 d1 execute nobitex-virtual-history --remote --config wrangler.jsonc --command "INSERT OR IGNORE INTO d1_migrations(name) SELECT '0002_paper_broker_persistence.sql' WHERE (SELECT COUNT(*) FROM pragma_table_info('portfolio') WHERE name='broker_sequence')=1 AND (SELECT COUNT(*) FROM pragma_table_info('positions') WHERE name IN ('trailing_active','explosive_partial_taken','trade_quantity','trade_entry_cost_toman','realized_pnl_accumulated_toman','gross_exit_accumulated_toman','net_exit_accumulated_toman','exit_fees_accumulated_toman','partial_exit_count','stop_exit_triggered'))=10 AND (SELECT COUNT(*) FROM pragma_table_info('fills') WHERE name='fill_key')=1 AND (SELECT COUNT(*) FROM pragma_table_info('closed_trades') WHERE name IN ('exit_fees_toman','partial_exit_count','trade_key'))=3 AND (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('idx_fills_fill_key','idx_closed_trades_trade_key','write_guard'))=3"
+          npx --yes wrangler@4 d1 execute nobitex-virtual-history --remote --config wrangler.jsonc --command "INSERT OR IGNORE INTO d1_migrations(name) SELECT '0003_scan_cursor.sql' WHERE (SELECT COUNT(*) FROM pragma_table_info('scan_state') WHERE name IN ('id','last_scanned_symbol','updated_at'))=3"
+          npx --yes wrangler@4 d1 execute nobitex-virtual-history --remote --config wrangler.jsonc --command "INSERT OR IGNORE INTO d1_migrations(name) SELECT '0004_historical_candles.sql' WHERE (SELECT COUNT(*) FROM pragma_table_info('historical_candles') WHERE name IN ('symbol','resolution','timestamp','open_toman','high_toman','low_toman','close_toman','volume','inserted_at'))=9 AND (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('idx_history_symbol_resolution_time','historical_candles_immutable_conflict'))=2"
+
+      - name: Show migration status before applying
+        run: |
+          npx --yes wrangler@4 d1 migrations list nobitex-virtual-history --remote --config wrangler.jsonc
+
+      - name: Apply remaining remote D1 migrations
+        run: |
+          npx --yes wrangler@4 d1 migrations apply nobitex-virtual-history --remote --config wrangler.jsonc
+
+      - name: Verify final migration status and position columns
+        run: |
+          npx --yes wrangler@4 d1 migrations list nobitex-virtual-history --remote --config wrangler.jsonc
+          npx --yes wrangler@4 d1 execute nobitex-virtual-history --remote --config wrangler.jsonc --command "PRAGMA table_info(positions)"
