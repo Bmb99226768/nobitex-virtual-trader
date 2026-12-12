@@ -1,20 +1,20 @@
-name: Collect Nobitex Historical Research Sample
+name: Collect Full Nobitex Market Historical Research
 
 on:
   workflow_dispatch:
     inputs:
       candidate_limit:
-        description: "Number of highest-quote-volume eligible IRT markets to measure"
+        description: "Legacy sample input; ignored when collecting all eligible markets"
         required: true
         default: "15"
         type: string
       count_per_group:
-        description: "Markets selected per measured behavior group"
+        description: "Legacy sample input; ignored when collecting all eligible markets"
         required: true
         default: "3"
         type: string
       request_delay:
-        description: "Seconds between public API requests (keep conservative)"
+        description: "Seconds between public API requests (keep conservative; full scan may take longer)"
         required: true
         default: "1.0"
         type: string
@@ -47,6 +47,7 @@ jobs:
           CLOUDFLARE_HISTORY_TOKEN: ${{ secrets.CLOUDFLARE_HISTORY_TOKEN }}
         run: |
           python -m research.collect_research_sample \
+            --all-markets \
             --candidate-limit "${{ inputs.candidate_limit }}" \
             --count-per-group "${{ inputs.count_per_group }}" \
             --request-delay "${{ inputs.request_delay }}" \
