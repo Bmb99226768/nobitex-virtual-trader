@@ -68,7 +68,7 @@ class WaveAlertTests(unittest.TestCase):
     def test_six_hour_explosive_move_triggers_late_alert_without_short_hourly_signal(self):
         snapshot = analysis(price=130.0)
         snapshot["explosive_momentum"] = {
-            "returns": {"240m": 10.0, "300m": 15.0, "360m": 22.0}
+            "returns": {"240m": 10.0, "300m": 15.0, "360m": 27.0}
         }
         result = classify_wave_alert("PONSIRT", snapshot, now=1000)
         self.assertEqual(result["alert"]["type"], "wave_acceleration_late")
