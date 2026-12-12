@@ -21,7 +21,7 @@ class MarketHistoryBundle:
 def download_market_bundle(
     symbol: str,
     *,
-    fetch_page: Callable[[str, str, int, int], object],
+    fetch_page: Callable[[str, str, int, int, int], object],
     end_timestamp: int,
     target_counts: Mapping[str, int],
     page_size: int = 500,
@@ -65,7 +65,7 @@ def download_market_bundle(
 def download_market_sample(
     symbols,
     *,
-    fetch_page: Callable[[str, str, int, int], object],
+    fetch_page: Callable[[str, str, int, int, int], object],
     end_timestamp: int,
     target_counts: Mapping[str, int],
     page_size: int = 500,
