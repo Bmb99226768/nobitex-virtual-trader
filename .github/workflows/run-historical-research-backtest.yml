@@ -1,0 +1,183 @@
+name: Run Nobitex Historical Research Backtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_run_id:
+        description: "Successful historical dataset workflow run ID"
+        required: true
+        default: "48940679316"
+        type: string
+      assumed_spread_percent:
+        description: "Assumed spread for entry filtering; historical order-book data is unavailable"
+        required: true
+        default: "0.5"
+        type: string
+      fee_rate:
+        description: "Assumed fee per side (0.0025 = 0.25%); adjust to your Nobitex fee tier"
+        required: true
+        default: "0.0025"
+        type: string
+      slippage_bps:
+        description: "Additional execution slippage per side in basis points"
+        required: true
+        default: "10"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: nobitex-historical-research-backtest
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout tested research code
+        uses: actions/checkout@v4
+        with:
+          ref: feature/analysis-engine-port
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download historical dataset artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: nobitex-historical-research-sample
+          run-id: ${{ inputs.dataset_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dataset
+
+      - name: Run isolated per-market replay
+        env:
+          DATASET_RUN_ID: ${{ inputs.dataset_run_id }}
+          ASSUMED_SPREAD_PERCENT: ${{ inputs.assumed_spread_percent }}
+          FEE_RATE: ${{ inputs.fee_rate }}
+          SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
+        run: |
+          python - <<'PY'
+          import json, math, os
+          from pathlib import Path
+          from research.backtest import BacktestConfig, replay_symbol
+          from research.strategy_adapter import build_multitimeframe_signal_fn
+
+          files = list(Path("dataset").rglob("research-sample.json"))
+          if len(files) != 1:
+              raise SystemExit(f"Expected one research-sample.json, found {len(files)}")
+          sample = json.loads(files[0].read_text(encoding="utf-8"))
+          markets = sample.get("markets")
+          if not isinstance(markets, dict) or not markets:
+              raise SystemExit("Dataset contains no market histories")
+
+          spread = float(os.environ["ASSUMED_SPREAD_PERCENT"])
+          fee = float(os.environ["FEE_RATE"])
+          slippage = float(os.environ["SLIPPAGE_BPS"])
+          if not math.isfinite(spread) or not 0 <= spread <= 2:
+              raise SystemExit("Spread must be between 0 and 2 percent")
+          if not math.isfinite(fee) or not 0 <= fee < 1:
+              raise SystemExit("Fee rate must be between 0 and 1")
+          if not math.isfinite(slippage) or not 0 <= slippage < 10000:
+              raise SystemExit("Slippage must be between 0 and 10000 bps")
+
+          results, skipped = [], {}
+          for symbol, market in sorted(markets.items()):
+              if not symbol.endswith("IRT"):
+                  skipped[symbol] = "not_an_IRT_market"
+                  continue
+              frames = market.get("timeframes") or {}
+              five = (frames.get("5") or {}).get("candles") or []
+              hourly = (frames.get("60") or {}).get("candles") or []
+              four_hour = (frames.get("240") or {}).get("candles") or []
+              if len(five) < 100 or len(hourly) < 30 or len(four_hour) < 30:
+                  skipped[symbol] = "insufficient_multitimeframe_history"
+                  continue
+              try:
+                  signal = build_multitimeframe_signal_fn(
+                      candles_1h=hourly, candles_4h=four_hour,
+                      symbol=symbol, assumed_spread_percent=spread,
+                  )
+                  result = replay_symbol(
+                      symbol, five, signal_fn=signal,
+                      config=BacktestConfig(
+                          initial_cash=5_000_000, allocation_fraction=0.20,
+                          fee_rate=fee, slippage_bps=slippage,
+                          min_price_toman=1000, max_price_toman=500000,
+                      ),
+                  )
+                  results.append(result)
+              except Exception as exc:
+                  skipped[symbol] = f"{type(exc).__name__}: {exc}"
+
+          if not results:
+              raise SystemExit("No market could be replayed; inspect dataset and code compatibility")
+
+          limitations = [
+              "Markets are replayed independently, not as one shared portfolio; the three-position cap is not modeled.",
+              "Historical order-book depth and true spread are unavailable; spread is an explicit assumption.",
+              "Explosive entries and explosive position management are not evaluated.",
+              "Live paper-broker stop-loss, break-even, and trailing-stop lifecycle are not reproduced.",
+              "Open positions are liquidated at the final available close with modeled costs.",
+              "This short sample does not establish future profitability.",
+          ]
+          report = {
+              "metadata": {
+                  "dataset_run_id": os.environ["DATASET_RUN_ID"],
+                  "strategy": "production ordinary entry gate + multi-timeframe replay",
+                  "initial_cash_per_isolated_market_toman": 5000000,
+                  "allocation_fraction_per_market": 0.20,
+                  "assumed_spread_percent": spread,
+                  "fee_rate_per_side": fee,
+                  "slippage_bps_per_side": slippage,
+                  "real_orders_submitted": 0,
+                  "lookahead_protection": "signal_at_close_fill_next_open",
+                  "limitations": limitations,
+              },
+              "results": results,
+              "skipped_markets": skipped,
+          }
+          Path("backtest-results.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+
+          lines = [
+              "# Nobitex Historical Research Backtest", "",
+              f"- Dataset run: {report['metadata']['dataset_run_id']}",
+              f"- Markets replayed: {len(results)}",
+              f"- Markets skipped: {len(skipped)}",
+              f"- Assumed spread: {spread:.4f}%",
+              f"- Fee per side: {fee * 100:.4f}%",
+              f"- Slippage per side: {slippage:.2f} bps",
+              "- Real orders submitted: 0", "",
+              "| Market | Candles | Trades | Net return | Win rate | Max drawdown | Profit factor | Net PnL (Toman) |",
+              "|---|---:|---:|---:|---:|---:|---:|---:|",
+          ]
+          for item in results:
+              m = item["metrics"]
+              lines.append(
+                  f"| {item['symbol']} | {item['candles']} | {m['trade_count']} | "
+                  f"{m['net_return_percent']:.4f}% | {m['win_rate_percent']:.2f}% | "
+                  f"{m['max_drawdown_percent']:.4f}% | {m['profit_factor']} | "
+                  f"{m['final_cash_toman'] - m['initial_cash_toman']:.2f} |"
+              )
+          lines += ["", "## Limitations", ""] + [f"- {x}" for x in limitations]
+          lines += ["", "Research only. No live or real orders are placed."]
+          Path("backtest-summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print("\n".join(lines))
+          print("Skipped markets:", json.dumps(skipped, ensure_ascii=False))
+          PY
+
+      - name: Upload backtest results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nobitex-historical-backtest-results
+          path: |
+            backtest-results.json
+            backtest-summary.md
+          if-no-files-found: warn
+          retention-days: 14
