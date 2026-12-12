@@ -36,10 +36,10 @@ jobs:
       - name: Install Python Worker dependencies
         run: uv sync --dev
 
-      - name: Deploy Worker to Cloudflare
+      - name: Deploy Python Worker with Pywrangler
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
-          npx --yes wrangler@4 deploy --config wrangler.jsonc
+          uv run pywrangler deploy
