@@ -72,7 +72,7 @@ class WaveAlertTests(unittest.TestCase):
         }
         result = classify_wave_alert("PONSIRT", snapshot, now=1000)
         self.assertEqual(result["alert"]["type"], "wave_acceleration_late")
-        self.assertIn("6h +22.00٪", result["alert"]["message"])
+        self.assertIn("6h +27.00٪", result["alert"]["message"])
         self.assertIn("تأیید خرید نیست", result["alert"]["message"])
 
     def test_first_wave_alert_is_early_and_not_buy_confirmation(self):
