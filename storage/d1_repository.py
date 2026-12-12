@@ -118,7 +118,9 @@ class D1PaperRepository:
                 "total_entry_cost": row["total_entry_cost_toman"],
                 "opened_at": int(row["opened_at"]),
                 "stop_price": row.get("stop_price_toman"),
+                "initial_stop_price": row.get("initial_stop_price_toman") or row.get("stop_price_toman"),
                 "high_watermark": row.get("high_watermark_toman"),
+                "strategy": row.get("strategy") or "ordinary",
                 "trailing_active": bool(row.get("trailing_active", 0)),
                 "explosive_partial_taken": bool(row.get("explosive_partial_taken", 0)),
                 "trade_quantity": _legacy_default(row.get("trade_quantity"), row["quantity"]),
@@ -263,8 +265,9 @@ class D1PaperRepository:
                 "status, updated_at, trailing_active, explosive_partial_taken, trade_quantity, "
                 "trade_entry_cost_toman, realized_pnl_accumulated_toman, "
                 "gross_exit_accumulated_toman, net_exit_accumulated_toman, "
-                "exit_fees_accumulated_toman, partial_exit_count, stop_exit_triggered) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "exit_fees_accumulated_toman, partial_exit_count, stop_exit_triggered, "
+                "initial_stop_price_toman, strategy) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(symbol) DO UPDATE SET "
                 "quantity=excluded.quantity, average_entry_price_toman=excluded.average_entry_price_toman, "
                 "total_entry_cost_toman=excluded.total_entry_cost_toman, opened_at=excluded.opened_at, "
@@ -276,7 +279,8 @@ class D1PaperRepository:
                 "gross_exit_accumulated_toman=excluded.gross_exit_accumulated_toman, "
                 "net_exit_accumulated_toman=excluded.net_exit_accumulated_toman, "
                 "exit_fees_accumulated_toman=excluded.exit_fees_accumulated_toman, "
-                "partial_exit_count=excluded.partial_exit_count, stop_exit_triggered=excluded.stop_exit_triggered"
+                "partial_exit_count=excluded.partial_exit_count, stop_exit_triggered=excluded.stop_exit_triggered, "
+                "initial_stop_price_toman=excluded.initial_stop_price_toman, strategy=excluded.strategy"
             ).bind(
                 p["symbol"], p["quantity"], p["average_entry_price"], p["total_entry_cost"],
                 int(p["opened_at"]), p.get("stop_price"), p.get("high_watermark"),
@@ -286,6 +290,7 @@ class D1PaperRepository:
                 p.get("realized_pnl_accumulated", "0"), p.get("gross_exit_accumulated", "0"),
                 p.get("net_exit_accumulated", "0"), p.get("exit_fees_accumulated", "0"),
                 int(p.get("partial_exit_count", 0)), int(bool(p.get("stop_exit_triggered"))),
+                p.get("initial_stop_price"), p.get("strategy", "ordinary"),
             ))
 
         changed_orders = [
