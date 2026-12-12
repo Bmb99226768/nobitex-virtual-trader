@@ -44,7 +44,7 @@ class ExplosiveEntryTests(unittest.TestCase):
         rows = candles(80)
         # Manufacture an already-extended 2h run, while retaining fresh impulse.
         price = 100
-        for i in range(60):
+        for i in range(80):
             price *= 1.012
             rows[i]["close"] = price
             rows[i]["open"] = price / 1.012
