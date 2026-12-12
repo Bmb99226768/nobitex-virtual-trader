@@ -7,7 +7,7 @@ from virtual_trader.explosive_engine import (
 )
 
 
-def candles(count=60, *, impulse=True, volume_spike=True):
+def candles(count=80, *, impulse=True, volume_spike=True):
     rows = []
     price = 100.0
     for i in range(count):
@@ -41,7 +41,7 @@ class ExplosiveEntryTests(unittest.TestCase):
         self.assertFalse(result["entry_authorized"])
 
     def test_does_not_chase_already_parabolic_two_hour_move(self):
-        rows = candles(60)
+        rows = candles(80)
         # Manufacture an already-extended 2h run, while retaining fresh impulse.
         price = 100
         for i in range(60):
@@ -52,6 +52,21 @@ class ExplosiveEntryTests(unittest.TestCase):
             rows[i]["low"] = price / 1.004 * 0.998
         result = assess_explosive_entry(rows, book())
         self.assertEqual(result["stage"], "late_move")
+
+    def test_measures_four_to_six_hour_returns(self):
+        rows = candles(80, impulse=False, volume_spike=False)
+        price = 100.0
+        for index, row in enumerate(rows):
+            open_price = price
+            price *= 1.003
+            row.update({
+                "open": open_price, "close": price,
+                "high": price * 1.002, "low": open_price * 0.998,
+            })
+        result = assess_explosive_entry(rows, book())
+        self.assertGreater(result["returns"]["240m"], 8.0)
+        self.assertGreater(result["returns"]["300m"], 12.0)
+        self.assertGreater(result["returns"]["360m"], 16.0)
 
     def test_rejects_wide_spread_even_with_impulse(self):
         result = assess_explosive_entry(candles(), book(spread=2.5))
