@@ -115,15 +115,15 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
         "returns": {}, "orderbook_imbalance": None, "spread_percent": None,
         "entry_authorized": False,
     }
-    if len(rows) < 37:
+    if len(rows) < 73:
         return {**base, "stage": "insufficient_data",
-                "reasons": ["برای ارزیابی موج انفجاری حداقل ۳۷ کندل پنج‌دقیقه‌ای لازم است"]}
+                "reasons": ["برای ارزیابی موج انفجاری تا ۶ ساعت، حداقل ۷۳ کندل پنج‌دقیقه‌ای لازم است"]}
 
     # Do not bridge gaps: a missing candle invalidates the impulse window.
-    if any(rows[i]["time"] - rows[i - 1]["time"] != 300 for i in range(len(rows) - 36, len(rows))):
+    if any(rows[i]["time"] - rows[i - 1]["time"] != 300 for i in range(len(rows) - 72, len(rows))):
         return {**base, "stage": "insufficient_data",
-                "reasons": ["در داده کندلی وقفه وجود دارد"]}
-    returns = {f"{m}m": _window_return(rows, m // 5) for m in (5, 10, 15, 30, 60, 120, 180)}
+                "reasons": ["در داده کندلی ۶ ساعت اخیر وقفه وجود دارد"]}
+    returns = {f"{m}m": _window_return(rows, m // 5) for m in (5, 10, 15, 30, 60, 120, 180, 240, 300, 360)}
     base["returns"] = {k: round(v, 3) if v is not None else None for k, v in returns.items()}
 
     last = rows[-1]
@@ -144,7 +144,8 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
         returns[f"{m}m"] is not None and returns[f"{m}m"] >= threshold
         for m, threshold in ((5, config.min_5m), (10, config.min_10m),
                              (15, config.min_15m), (30, config.min_30m),
-                             (60, config.min_60m))
+                             (60, config.min_60m), (240, 8.0),
+                             (300, 12.0), (360, 16.0))
     )
     confirmations = []
     if price_impulse:
@@ -163,15 +164,21 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
 
     two_hour = returns["120m"]
     three_hour = returns["180m"]
+    four_hour = returns["240m"]
+    five_hour = returns["300m"]
+    six_hour = returns["360m"]
     overextended = (
         (two_hour is not None and two_hour >= config.max_2h_extension)
         or (three_hour is not None and three_hour >= config.max_3h_extension)
+        or (four_hour is not None and four_hour >= 45.0)
+        or (five_hour is not None and five_hour >= 60.0)
+        or (six_hour is not None and six_hour >= 80.0)
     )
     spread_ok = spread is not None and 0 <= spread <= config.max_spread_percent
     enough = len(confirmations) >= config.min_confirmations
     if overextended:
         base.update(stage="late_move", reasons=[
-            "حرکت در بازه ۲ تا ۳ ساعت بیش از حد گسترش یافته؛ تعقیب قیمت ممنوع"
+            "حرکت در بازه چندساعته بیش از حد گسترش یافته؛ تعقیب قیمت ممنوع"
         ])
     elif enough and spread_ok:
         base.update(stage="explosive_candidate", reasons=[
