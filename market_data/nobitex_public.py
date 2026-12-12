@@ -181,13 +181,15 @@ class NobitexPublicMarketData:
 
     def get_candles(
         self, symbol: str, resolution: str, count: int = 250, *,
-        to_timestamp: int | None = None,
+        to_timestamp: int | None = None, page: int = 1,
     ) -> tuple[Candle, ...]:
         normalized_symbol = self._validate_symbol(symbol)
         if resolution not in SUPPORTED_RESOLUTIONS:
             raise ValueError("Unsupported Nobitex candle resolution")
         if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 500:
             raise ValueError("count must be an integer between 1 and 500")
+        if not isinstance(page, int) or isinstance(page, bool) or page < 1:
+            raise ValueError("page must be a positive integer")
 
         if to_timestamp is None:
             page_end = int(self._clock())
@@ -201,6 +203,7 @@ class NobitexPublicMarketData:
             "resolution": resolution,
             "to": str(page_end),
             "countback": str(count),
+            "page": str(page),
         })
         status = payload.get("s")
         if status == "no_data":
