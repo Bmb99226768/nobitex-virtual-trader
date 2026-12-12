@@ -206,7 +206,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         message = event.get("message") or ""
         if not message:
             continue
-        result = bale_sender(message, token=bale_token, chat_id=chat_id)
+        result = bale_sender(message, token=bale_token, chat_id=bale_chat_id)
         if result.get("sent"):
             sent += 1
         else:
