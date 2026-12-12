@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from virtual_trader.paper_broker import INITIAL_CAPITAL_TOMAN, PaperBroker
 from virtual_trader.position_manager import (
-    PositionManagerConfig, supervise_position,
+    PositionManagerConfig, supervise_position, supervise_explosive_position,
 )
 from virtual_trader.risk import calculate_position_size
 from virtual_trader.trailing_stop import initial_stop
@@ -138,9 +138,39 @@ def execute_paper_cycle(
                 order_book=book, fee_rate=cfg.fee_rate, timestamp=timestamp,
                 config=manager_config,
             )
-            actions.append({"symbol": symbol, "action": result["status"],
-                            "stop_price": result.get("stop_price"),
-                            "exit_order": result.get("exit_order")})
+            action_record = {"symbol": symbol, "action": result["status"],
+                             "stop_price": result.get("stop_price"),
+                             "exit_order": result.get("exit_order")}
+            # Run the dedicated explosive exit policy only for positions
+            # originally opened under that strategy.
+            position = broker.positions.get(symbol)
+            if position is not None and position.strategy == "explosive" and result["status"] == "holding":
+                fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
+                five_minute_return = (fast.get("windows") or {}).get("5m")
+                bid_value = sum(price * quantity for price, quantity in _levels(book, "bids")[:5])
+                ask_value = sum(price * quantity for price, quantity in _levels(book, "asks")[:5])
+                imbalance = bid_value / ask_value if ask_value > 0 else None
+                explosive_result = supervise_explosive_position(
+                    broker, symbol, current_price=float(row["price_toman"]),
+                    order_book=book, fee_rate=cfg.fee_rate, timestamp=timestamp,
+                    return_5m_percent=five_minute_return,
+                    orderbook_imbalance=imbalance,
+                    below_micro_support=float(row["price_toman"]) < float(swing),
+                    protective_atr=atr,
+                )
+                if explosive_result.get("exit_order") is not None:
+                    action_record.update({
+                        "action": "exit_submitted",
+                        "exit_order": explosive_result["exit_order"],
+                        "exit_decision": explosive_result.get("decision"),
+                    })
+                elif explosive_result.get("status") == "profit_protected":
+                    action_record.update({
+                        "action": "profit_protected",
+                        "stop_price": explosive_result.get("stop_price"),
+                        "exit_decision": explosive_result.get("decision"),
+                    })
+            actions.append(action_record)
         except Exception as exc:
             errors.append({"symbol": symbol, "stage": "position_management",
                            "error": type(exc).__name__})
@@ -218,6 +248,7 @@ def execute_paper_cycle(
             )
             position.stop_price = Decimal(str(actual_stop))
             position.initial_stop_price = Decimal(str(actual_stop))
+            position.strategy = "explosive" if explosive.get("stage") == "explosive_entry_candidate" else "ordinary"
             actions.append({
                 "symbol": symbol, "action": "buy_" + order["status"],
                 "quantity": order["filled_quantity"],
