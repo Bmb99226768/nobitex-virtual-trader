@@ -114,11 +114,11 @@ def _paper_trade_messages(actions):
             price = item.get("average_fill_price")
             stop = item.get("stop_price")
             message = (
-                f"🟢 {side} انجام شد — {symbol}\\n"
-                f"وضعیت سفارش: {order_status}\\n"
-                f"مقدار پرشده: {qty}\\n"
-                f"میانگین قیمت اجرا: {price} تومان\\n"
-                f"حد ضرر اولیه: {stop} تومان\\n"
+                f"🟢 {side} انجام شد — {symbol}\n"
+                f"وضعیت سفارش: {order_status}\n"
+                f"مقدار پرشده: {qty}\n"
+                f"میانگین قیمت اجرا: {price} تومان\n"
+                f"حد ضرر اولیه: {stop} تومان\n"
                 "این معامله کاملاً مجازی است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
             )
             messages.append({"symbol": symbol, "message": message})
@@ -130,11 +130,11 @@ def _paper_trade_messages(actions):
             status = str(order.get("status") or "نامشخص")
             price = order.get("average_fill_price")
             message = (
-                f"🔴 فروش مجازی انجام شد — {symbol}\\n"
-                f"وضعیت سفارش: {status}\\n"
-                f"مقدار فروخته‌شده: {filled}\\n"
-                f"میانگین قیمت اجرا: {price} تومان\\n"
-                f"حد ضرر ثبت‌شده: {item.get('stop_price')} تومان\\n"
+                f"🔴 فروش مجازی انجام شد — {symbol}\n"
+                f"وضعیت سفارش: {status}\n"
+                f"مقدار فروخته‌شده: {filled}\n"
+                f"میانگین قیمت اجرا: {price} تومان\n"
+                f"حد ضرر ثبت‌شده: {item.get('stop_price')} تومان\n"
                 "این خروج شبیه‌سازی شده است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
             )
             messages.append({"symbol": symbol, "message": message})
@@ -170,9 +170,9 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
     # Progress notifications let the user see the cycle start before market
     # discovery begins. Delivery failure must never stop paper analysis.
     start_notice = (
-        "🔄 شروع چرخه معامله‌گر مجازی نوبیتکس\\n"
-        f"سرمایه مجازی اولیه: {broker.initial_cash:,.0f} تومان\\n"
-        f"موقعیت‌های باز: {len(open_positions)} از {broker.max_positions}\\n"
+        "🔄 شروع چرخه معامله‌گر مجازی نوبیتکس\n"
+        f"سرمایه مجازی اولیه: {broker.initial_cash:,.0f} تومان\n"
+        f"موقعیت‌های باز: {len(open_positions)} از {broker.max_positions}\n"
         "در حال دریافت فهرست بازارهای تومانی و جست‌وجوی فرصت‌ها هستم..."
     )
     start_notice_result = bale_sender(
@@ -234,15 +234,15 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
             f"{position.average_entry_price} تومان، حد ضرر {position.stop_price} تومان"
         )
     completed_notice = (
-        "✅ چرخه اسکن و معامله مجازی تمام شد\\n"
-        f"بازارهای واجد شرایط: {scan['eligible_market_count']}\\n"
-        f"بازارهای بررسی‌شده: {scan['scanned_market_count']}\\n"
-        f"خطای دریافت/تحلیل بازار: {scan['failed_market_count']}\\n"
-        f"هشدارهای شناسایی‌شده: {len(scan['alerts'])}\\n"
-        f"سفارش‌های مجازی اجراشده: {execution['paper_orders_executed']}\\n"
-        f"موقعیت‌های باز: {len(broker.positions)} از {broker.max_positions}\\n"
-        + ("موقعیت‌ها:\\n" + "\\n".join(open_lines) if open_lines else "موقعیت بازی وجود ندارد.")
-        + "\\nهیچ سفارش واقعی به نوبیتکس ارسال نشده است."
+        "✅ چرخه اسکن و معامله مجازی تمام شد\n"
+        f"بازارهای واجد شرایط: {scan['eligible_market_count']}\n"
+        f"بازارهای بررسی‌شده: {scan['scanned_market_count']}\n"
+        f"خطای دریافت/تحلیل بازار: {scan['failed_market_count']}\n"
+        f"هشدارهای شناسایی‌شده: {len(scan['alerts'])}\n"
+        f"سفارش‌های مجازی اجراشده: {execution['paper_orders_executed']}\n"
+        f"موقعیت‌های باز: {len(broker.positions)} از {broker.max_positions}\n"
+        + ("موقعیت‌ها:\n" + "\n".join(open_lines) if open_lines else "موقعیت بازی وجود ندارد.")
+        + "\nهیچ سفارش واقعی به نوبیتکس ارسال نشده است."
     )
     completion_notice_result = bale_sender(
         completed_notice, token=bale_token, chat_id=bale_chat_id
