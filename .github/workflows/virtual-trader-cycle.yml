@@ -62,10 +62,10 @@ jobs:
               endpoint,
               method="GET",
               headers={
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/json",
-        "User-Agent": "NobitexVirtualTrader/1.0",
-    },
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/json",
+                  "User-Agent": "NobitexVirtualTrader/1.0",
+              },
           )
           try:
               with urllib.request.urlopen(request, timeout=20) as response:
