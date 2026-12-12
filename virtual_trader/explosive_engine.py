@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .fast_momentum import analyze_fast_momentum
+
 
 @dataclass(frozen=True)
 class ExplosiveConfig:
@@ -135,6 +137,10 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
     median_volume = baseline_volumes[len(baseline_volumes) // 2]
     rvol = last["volume"] / median_volume if median_volume > 0 else None
     imbalance, spread = _book_metrics(order_book)
+    volume_flow = analyze_fast_momentum(rows)
+    base["volume_trend_ratio_3v3"] = volume_flow.get("volume_trend_ratio_3v3")
+    base["buy_pressure_proxy"] = volume_flow.get("buy_pressure_proxy")
+    base["volume_demand_confirmed"] = volume_flow.get("volume_demand_confirmed", False)
     base["orderbook_imbalance"] = round(imbalance, 3) if imbalance is not None else None
     base["spread_percent"] = round(spread, 3) if spread is not None else None
     base["relative_volume"] = round(rvol, 3) if rvol is not None else None
@@ -151,7 +157,9 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
     if price_impulse:
         confirmations.append("شتاب قیمت در بازه کوتاه")
     if rvol is not None and rvol >= config.min_relative_volume:
-        confirmations.append("افزایش غیرعادی حجم")
+        confirmations.append("افزایش غیرعادی حجم کندل اخیر")
+    if base["volume_demand_confirmed"]:
+        confirmations.append("افزایش پیوسته حجم همراه با فشار خرید مثبت")
     if breakout:
         confirmations.append("شکست سقف ۶۰ دقیقه اخیر")
     if imbalance is not None and imbalance >= config.min_orderbook_imbalance:
@@ -180,14 +188,16 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
         base.update(stage="late_move", reasons=[
             "حرکت در بازه چندساعته بیش از حد گسترش یافته؛ تعقیب قیمت ممنوع"
         ])
-    elif enough and spread_ok:
+    elif enough and spread_ok and base["volume_demand_confirmed"]:
         base.update(stage="explosive_candidate", reasons=[
-            "نشانه‌های قیمت، حجم و تقاضا هم‌زمان تأیید شده‌اند؛ کنترل ریسک و نقدشوندگی پیش از ورود لازم است"
+            "شتاب قیمت، رشد پیوسته حجم، فشار خرید و تقاضای دفتر سفارش هم‌زمان بررسی شده‌اند؛ کنترل ریسک پیش از ورود لازم است"
         ])
     else:
         reasons = []
         if not enough:
             reasons.append("تعداد تأییدهای مستقل برای موج انفجاری کافی نیست")
+        if not base["volume_demand_confirmed"]:
+            reasons.append("افزایش پیوسته حجم همراه با فشار خرید هنوز تأیید نشده است")
         if not spread_ok:
             reasons.append("اسپرد دفتر سفارش نامعتبر یا بیش از حد مجاز است")
         base.update(stage="watch", reasons=reasons)
