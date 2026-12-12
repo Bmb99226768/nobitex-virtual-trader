@@ -108,16 +108,16 @@ def download_history(
     resolution: str,
     target_count: int,
     *,
-    fetch_page: Callable[[str, str, int, int], Iterable],
+    fetch_page: Callable[[str, str, int, int, int], Iterable],
     page_size: int = MAX_PAGE_SIZE,
     end_timestamp: int,
     max_pages: int = 100,
 ) -> HistoricalDataset:
-    """Download newest closed candles by paging backwards with UDF `to`.
+    """Download newest closed candles using Nobitex UDF's 1-based page parameter.
 
-    Every request is recorded in page_diagnostics. A short dataset is returned
-    as incomplete with an explicit termination reason; missing candles are
-    never synthesized.
+    The end timestamp remains fixed while page numbers increase. Each response
+    contains up to 500 candles; older pages are requested with page=2, 3, ...
+    Every request is recorded. Missing candles are never synthesized.
     """
     normalized_symbol = str(symbol).strip().upper()
     if not normalized_symbol.endswith("IRT") or not normalized_symbol[:-3].isalnum():
@@ -130,42 +130,46 @@ def download_history(
         raise ValueError("page_size must be between 1 and 500")
     if not isinstance(end_timestamp, int) or isinstance(end_timestamp, bool) or end_timestamp <= 0:
         raise ValueError("end_timestamp must be a positive Unix timestamp")
-    if not isinstance(max_pages, int) or max_pages < 1:
+    if not isinstance(max_pages, int) or isinstance(max_pages, bool) or max_pages < 1:
         raise ValueError("max_pages must be positive")
 
     by_time = {}
-    page_end = end_timestamp
     pages = 0
     diagnostics = []
     termination_reason = "target_reached"
     while len(by_time) < target_count and pages < max_pages:
-        requested_to = page_end
-        raw_page = tuple(fetch_page(normalized_symbol, resolution, page_size, page_end) or ())
+        requested_page = pages + 1
+        raw_page = tuple(
+            fetch_page(normalized_symbol, resolution, page_size, end_timestamp, requested_page) or ()
+        )
         pages += 1
         if not raw_page:
             termination_reason = "api_returned_empty_page"
             diagnostics.append({
-                "page": pages, "requested_to": requested_to, "raw_count": 0,
-                "closed_eligible_count": 0, "new_unique_count": 0,
-                "oldest_timestamp": None, "newest_timestamp": None,
-                "next_to": None, "result": "empty_page",
+                "page": requested_page, "requested_to": end_timestamp,
+                "raw_count": 0, "closed_eligible_count": 0,
+                "new_unique_count": 0, "oldest_timestamp": None,
+                "newest_timestamp": None, "next_page": None,
+                "result": "empty_page",
             })
             break
+
         page_rows = []
         for raw in raw_page:
             row = _normalize_candle(raw)
-            if row is not None and row["time"] <= page_end:
+            if row is not None and row["time"] <= end_timestamp:
                 page_rows.append(row)
         if not page_rows:
             termination_reason = "page_had_no_closed_eligible_candles"
             diagnostics.append({
-                "page": pages, "requested_to": requested_to,
+                "page": requested_page, "requested_to": end_timestamp,
                 "raw_count": len(raw_page), "closed_eligible_count": 0,
                 "new_unique_count": 0, "oldest_timestamp": None,
-                "newest_timestamp": None, "next_to": None,
+                "newest_timestamp": None, "next_page": requested_page + 1,
                 "result": "no_closed_eligible_candles",
             })
             break
+
         new_unique = 0
         for row in page_rows:
             timestamp = row["time"]
@@ -175,19 +179,19 @@ def download_history(
             if existing is None:
                 new_unique += 1
             by_time[timestamp] = row
+
         oldest = min(row["time"] for row in page_rows)
         newest = max(row["time"] for row in page_rows)
-        next_end = oldest - 1
         diagnostics.append({
-            "page": pages, "requested_to": requested_to,
+            "page": requested_page, "requested_to": end_timestamp,
             "raw_count": len(raw_page), "closed_eligible_count": len(page_rows),
             "new_unique_count": new_unique, "oldest_timestamp": oldest,
-            "newest_timestamp": newest, "next_to": next_end,
+            "newest_timestamp": newest, "next_page": requested_page + 1,
             "result": "data",
         })
-        if next_end >= page_end:
-            raise HistoricalDataError("Historical pagination made no backward progress")
-        page_end = next_end
+        if new_unique == 0:
+            termination_reason = "page_made_no_unique_progress"
+            break
 
     if len(by_time) >= target_count:
         termination_reason = "target_reached"
