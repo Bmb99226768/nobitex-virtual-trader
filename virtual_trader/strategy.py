@@ -77,6 +77,14 @@ def score_opportunity(*, symbol, price_toman, day_change_percent,
     if _float(five.get("rvol20")) is not None and five["rvol20"] >= 1.2:
         score += 7
         reasons.append("حجم نسبی بالاتر از میانگین است")
+
+    fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
+    if fast.get("volume_demand_confirmed") is True:
+        score += 10
+        reasons.append("حجم در چند کندل متوالی افزایشی و فشار خرید مثبت است")
+    else:
+        hard_blocks.append("افزایش پیوسته حجم همراه با فشار خرید تأیید نشده است")
+
     if _float(five.get("ema20")) and _float(five.get("ema50")) and five["ema20"] > five["ema50"]:
         score += 10
         reasons.append("EMA۲۰ بالاتر از EMA۵۰ است")
