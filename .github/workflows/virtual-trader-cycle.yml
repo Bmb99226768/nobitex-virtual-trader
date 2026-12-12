@@ -41,5 +41,39 @@ jobs:
           test -n "$CLOUDFLARE_STATE_URL"
           test -n "$CLOUDFLARE_STATE_TOKEN"
           case "$CLOUDFLARE_STATE_URL" in https://*) ;; *) exit 1 ;; esac
+      - name: Preflight Cloudflare state endpoint without exposing secrets
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+          from urllib.parse import urlsplit
+
+          base = os.environ["CLOUDFLARE_STATE_URL"].strip().rstrip("/")
+          endpoint = base + "/internal/state"
+          parsed = urlsplit(endpoint)
+          if parsed.scheme != "https" or not parsed.hostname:
+              print("STATE_PREFLIGHT_ERROR: invalid HTTPS endpoint")
+              sys.exit(1)
+
+          request = urllib.request.Request(endpoint, method="GET")
+          try:
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  status = response.status
+          except urllib.error.HTTPError as error:
+              status = error.code
+          except Exception as error:
+              print(f"STATE_PREFLIGHT_ERROR: network failure ({type(error).__name__})")
+              sys.exit(1)
+
+          print(f"STATE_ENDPOINT_HOST={parsed.hostname}")
+          print(f"STATE_ENDPOINT_PATH={parsed.path}")
+          print(f"STATE_ENDPOINT_UNAUTHENTICATED_STATUS={status}")
+          if status != 401:
+              print("STATE_PREFLIGHT_ERROR: expected HTTP 401 from protected endpoint")
+              sys.exit(1)
+          print("STATE_PREFLIGHT_OK: protected endpoint is reachable")
+          PY
       - name: Run one paper-analysis cycle
         run: python -m runtime.github_actions_runner
