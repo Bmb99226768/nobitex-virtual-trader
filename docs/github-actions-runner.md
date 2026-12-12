@@ -29,8 +29,9 @@ Do not start the workflow until all of these are true:
 
 1. A D1 database has been created in the intended Cloudflare account.
 2. The real D1 database ID is configured as Worker binding `DB`.
-3. Migrations `0001_init.sql`, `0002_paper_broker_persistence.sql` and
-   `0003_scan_cursor.sql` have been applied remotely.
+3. Migrations `0001_init.sql`, `0002_paper_broker_persistence.sql`,
+   `0003_scan_cursor.sql` and `0004_position_recovery_metadata.sql` have been
+   applied remotely.
 4. The Worker has been deployed with secret `INTERNAL_API_TOKEN`.
 5. The matching GitHub Actions secrets above have been configured.
 6. The Worker `GET /internal/state` endpoint has been verified to return a
