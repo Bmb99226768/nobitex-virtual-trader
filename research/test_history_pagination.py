@@ -1,4 +1,7 @@
-"""Live, read-only smoke test for Nobitex historical page pagination."""
+"""Live, read-only smoke test for Nobitex historical page pagination.
+
+This test intentionally targets one liquid IRT market and never writes to D1.
+"""
 from __future__ import annotations
 
 import json
