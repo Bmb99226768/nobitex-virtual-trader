@@ -1,0 +1,45 @@
+name: Apply D1 Migrations
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-d1-migrations
+  cancel-in-progress: false
+
+jobs:
+  apply-migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
+    steps:
+      - name: Checkout project runtime
+        uses: actions/checkout@v4
+        with:
+          ref: feature/analysis-engine-port
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify Cloudflare token
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/user/tokens/verify")"
+          echo "$response" | jq -e '.success == true and .result.status == "active"'
+
+      - name: Apply pending remote D1 migrations
+        run: |
+          npx --yes wrangler@4 d1 migrations apply nobitex-virtual-history --remote --config wrangler.jsonc --yes
+
+      - name: Verify remote D1 migration status
+        run: |
+          npx --yes wrangler@4 d1 migrations list nobitex-virtual-history --remote --config wrangler.jsonc
