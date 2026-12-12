@@ -24,6 +24,7 @@ class StrategyAdapterTests(unittest.TestCase):
         four_hour = bars(3, 14400, start=3600)
         callback = build_multitimeframe_signal_fn(
             candles_1h=hourly, candles_4h=four_hour, symbol="ABCIRT",
+            assumed_spread_percent=0.5,
         )
         captured = {}
 
@@ -43,32 +44,54 @@ class StrategyAdapterTests(unittest.TestCase):
         self.assertEqual(result["action"], "hold")
         self.assertFalse(result["order_book_available"])
         self.assertFalse(result["explosive_entry_evaluated"])
+        self.assertEqual(result["assumed_spread_percent"], 0.5)
 
-    def test_buy_confirmed_setup_becomes_only_a_replay_intent(self):
+    def test_buy_confirmed_setup_still_requires_production_entry_gate(self):
         five = bars(2, 300, start=300)
         callback = build_multitimeframe_signal_fn(
             candles_1h=bars(80, 3600),
             candles_4h=bars(80, 14400),
             symbol="ABCIRT",
+            assumed_spread_percent=0.5,
         )
-        with patch(
-            "research.strategy_adapter.analyze_market_snapshot",
-            return_value={"status": "ok", "setup": {"stage": "buy_confirmed"},
-                          "timeframes": {}},
-        ):
-            result = callback("ABCIRT", five, five[-1])
-        self.assertEqual(result["action"], "buy")
-        self.assertEqual(result["reason"], "production_setup_buy_confirmed")
-        self.assertEqual(result["decision_time"], 900)
-        self.assertFalse(result["order_book_available"])
+        analysis = {"status": "ok", "setup": {"stage": "buy_confirmed"},
+                    "timeframes": {}}
+        with patch("research.strategy_adapter.analyze_market_snapshot", return_value=analysis):
+            with patch("research.strategy_adapter.score_opportunity",
+                       return_value={"stage": "watch", "score": 70, "reasons": ["volume gate"]}):
+                blocked = callback("ABCIRT", five, five[-1])
+            with patch("research.strategy_adapter.score_opportunity",
+                       return_value={"stage": "entry_candidate", "score": 85, "reasons": ["approved"]}):
+                approved = callback("ABCIRT", five, five[-1])
+
+        self.assertEqual(blocked["action"], "hold")
+        self.assertEqual(blocked["opportunity_stage"], "watch")
+        self.assertEqual(approved["action"], "buy")
+        self.assertEqual(approved["opportunity_stage"], "entry_candidate")
+        self.assertEqual(approved["reason"], "production_opportunity_entry_candidate")
+        self.assertFalse(approved["order_book_available"])
+
+    def test_spread_assumption_must_be_explicit_and_within_limit(self):
+        with self.assertRaises(TypeError):
+            build_multitimeframe_signal_fn(
+                candles_1h=[], candles_4h=[], symbol="ABCIRT",
+            )
+        for value in (-0.1, 2.01, float("nan")):
+            with self.assertRaises(ValueError):
+                build_multitimeframe_signal_fn(
+                    candles_1h=[], candles_4h=[], symbol="ABCIRT",
+                    assumed_spread_percent=value,
+                )
 
     def test_rejects_symbol_mismatch_and_non_irt_symbol(self):
         with self.assertRaises(ValueError):
             build_multitimeframe_signal_fn(
                 candles_1h=[], candles_4h=[], symbol="BTCUSDT",
+                assumed_spread_percent=0.5,
             )
         callback = build_multitimeframe_signal_fn(
             candles_1h=[], candles_4h=[], symbol="ABCIRT",
+            assumed_spread_percent=0.5,
         )
         row = bars(1, 300)[0]
         with self.assertRaises(ValueError):
@@ -80,6 +103,7 @@ class StrategyAdapterTests(unittest.TestCase):
         four_hour = bars(2, 14400, start=3600)
         callback = build_multitimeframe_signal_fn(
             candles_1h=hourly, candles_4h=four_hour, symbol="ABCIRT",
+            assumed_spread_percent=0.5,
         )
         captured = {}
 
