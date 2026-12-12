@@ -25,6 +25,11 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Set up uv
         uses: astral-sh/setup-uv@v6
 
@@ -34,6 +39,7 @@ jobs:
       - name: Deploy Worker to Cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
-          npx --yes wrangler@4 deploy --config wrangler.jsonc --account-id c3f697b93ca471b99bf56df7e687fccf
+          npx --yes wrangler@4 deploy --config wrangler.jsonc
