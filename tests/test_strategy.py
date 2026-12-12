@@ -12,7 +12,12 @@ def snapshot(stage="buy_confirmed", structure="uptrend"):
     return {"status": "ok", "timeframes": {
         "5m": frame(structure), "15m": frame(structure),
         "1h": frame(structure), "4h": frame(structure)},
-        "setup": {"stage": stage}}
+        "setup": {"stage": stage},
+        "short_wave": {"fast_momentum": {
+            "volume_demand_confirmed": True,
+            "volume_trend_ratio_3v3": 1.25,
+            "buy_pressure_proxy": 0.62,
+        }}}
 
 
 class StrategyTests(unittest.TestCase):
