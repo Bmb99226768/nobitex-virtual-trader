@@ -96,7 +96,7 @@ class PaperExecutionTests(unittest.TestCase):
         broker = PaperBroker()
         row = market_row("watch")
         row["explosive_opportunity"] = {
-            "stage": "explosive_entry_candidate",
+            "stage": "explosive_candidate",
             "score": 5,
             "entry_authorized": False,
         }
