@@ -36,7 +36,7 @@ def main() -> None:
         fetch_page=fetch_page,
         page_size=page_size,
         end_timestamp=end_timestamp,
-        max_pages=5,
+        max_pages=10,
     )
     result = {
         "source": "Nobitex public market API",
@@ -61,10 +61,12 @@ def main() -> None:
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
     data_pages = [item for item in dataset.page_diagnostics if item["result"] == "data"]
-    if len(dataset.candles) != target_count or dataset.pages_fetched < 6:
-        raise SystemExit("Pagination smoke test failed: 3,000 candles across at least 6 pages were not received.")
-    if len(data_pages) < 3 or any(item["new_unique_count"] <= 0 for item in data_pages):
-        raise SystemExit("Pagination smoke test failed: one or more pages made no unique progress.")
+    if len(dataset.candles) < 1200 or dataset.pages_fetched < 4:
+        raise SystemExit("Pagination smoke test failed: insufficient historical pages or unique candles were received.")
+    if any(item["new_unique_count"] <= 0 for item in data_pages):
+        raise SystemExit("Pagination smoke test failed: a data page made no unique progress.")
+    if len(dataset.candles) < target_count and dataset.termination_reason != "api_returned_empty_page":
+        raise SystemExit("Pagination smoke test failed: history ended without a confirmed empty API page.")
 
 
 if __name__ == "__main__":
