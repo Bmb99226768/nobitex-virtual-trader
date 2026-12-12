@@ -19,8 +19,11 @@ class MultiMarketHistoryTests(unittest.TestCase):
             "240": [row(t) for t in range(14400, 28801, 14400)],
         }
 
-    def fetch(self, symbol, resolution, count, to_timestamp):
-        return [r for r in self.rows[resolution] if r["time"] <= to_timestamp][-count:]
+    def fetch(self, symbol, resolution, count, to_timestamp, page):
+        eligible = [r for r in self.rows[resolution] if r["time"] <= to_timestamp]
+        end = len(eligible) - (page - 1) * count
+        start = max(0, end - count)
+        return eligible[start:end]
 
     def test_bundle_uses_one_end_time_and_builds_common_overlap(self):
         bundle = download_market_bundle(
@@ -38,8 +41,11 @@ class MultiMarketHistoryTests(unittest.TestCase):
         broken = dict(self.rows)
         broken["60"] = [r for r in broken["60"] if r["time"] != 14400]
 
-        def fetch(symbol, resolution, count, to_timestamp):
-            return [r for r in broken[resolution] if r["time"] <= to_timestamp][-count:]
+        def fetch(symbol, resolution, count, to_timestamp, page):
+            eligible = [r for r in broken[resolution] if r["time"] <= to_timestamp]
+            end = len(eligible) - (page - 1) * count
+            start = max(0, end - count)
+            return eligible[start:end]
 
         bundle = download_market_bundle(
             "ABCIRT", fetch_page=fetch, end_timestamp=28800,
