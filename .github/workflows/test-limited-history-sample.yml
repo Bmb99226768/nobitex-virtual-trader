@@ -1,0 +1,46 @@
+name: Nobitex Limited Historical Sample
+
+on:
+  push:
+    branches:
+      - feature/analysis-engine-port
+    paths:
+      - "research/test_limited_history_sample.py"
+      - ".github/workflows/test-limited-history-sample.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-limited-history-sample
+  cancel-in-progress: false
+
+jobs:
+  limited-sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout development branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/analysis-engine-port
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project
+        run: python -m pip install -e .
+
+      - name: Collect bounded public market sample (15 candidates, up to 9 selected)
+        run: python -m research.test_limited_history_sample
+
+      - name: Upload limited history artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nobitex-limited-history-sample
+          path: limited-history-sample.json
+          if-no-files-found: warn
+          retention-days: 7
