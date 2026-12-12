@@ -67,19 +67,14 @@ def _run_one(symbol, market, scenario):
     )
     last_day = five[-288:] if len(five) >= 288 else five
     active = sum(float(row.get("volume", 0)) > 0 for row in last_day)
-    result.pop("trades", None)
-    result.pop("metrics", None)
+    metrics = result["metrics"]
     return {
         "symbol": symbol,
         "input_candles": len(five),
         "active_5m_candles_last_24h": active,
         "candles_last_24h": len(last_day),
         "signal_counts": dict(counts),
-        "metrics": replay_symbol(
-            symbol, five,
-            signal_fn=callback,
-            config=config,
-        )["metrics"],
+        "metrics": metrics,
         "cost_assumptions": {
             "fee_each_side_percent": BASE_FEE_RATE * 100,
             "assumed_spread_percent": spread,
