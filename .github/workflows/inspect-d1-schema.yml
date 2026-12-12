@@ -1,0 +1,43 @@
+name: Inspect D1 Schema
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-d1-inspection
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
+    steps:
+      - name: Checkout project runtime
+        uses: actions/checkout@v4
+        with:
+          ref: feature/analysis-engine-port
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: List migration tracking
+        run: npx --yes wrangler@4 d1 migrations list nobitex-virtual-history --remote --config wrangler.jsonc
+
+      - name: Inspect portfolio columns
+        run: npx --yes wrangler@4 d1 execute nobitex-virtual-history --remote --config wrangler.jsonc --command "PRAGMA table_info(portfolio)"
+
+      - name: Inspect positions columns
+        run: npx --yes wrangler@4 d1 execute nobitex-virtual-history --remote --config wrangler.jsonc --command "PRAGMA table_info(positions)"
+
+      - name: Inspect fills and closed trades columns
+        run: |
+          npx --yes wrangler@4 d1 execute nobitex-virtual-history --remote --config wrangler.jsonc --command "PRAGMA table_info(fills)"
+          npx --yes wrangler@4 d1 execute nobitex-virtual-history --remote --config wrangler.jsonc --command "PRAGMA table_info(closed_trades)"
