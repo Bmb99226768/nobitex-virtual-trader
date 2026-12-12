@@ -144,9 +144,10 @@ def collect_sample(
         raise RuntimeError("Cloudflare history archive opt-in requires both archive secrets")
     archive_summary = {}
 
-    def fetch_page(symbol, resolution, count, to_timestamp):
+    def fetch_page(symbol, resolution, count, to_timestamp, page):
         result = client.get_candles(
-            symbol, resolution, count, to_timestamp=to_timestamp,
+            symbol, resolution, count,
+            to_timestamp=to_timestamp, page=page,
         )
         sleep(request_delay)
         return result
