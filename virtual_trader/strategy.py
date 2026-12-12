@@ -79,11 +79,10 @@ def score_opportunity(*, symbol, price_toman, day_change_percent,
         reasons.append("حجم نسبی بالاتر از میانگین است")
 
     fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
-    if fast.get("volume_demand_confirmed") is True:
+    volume_demand_confirmed = fast.get("volume_demand_confirmed") is True
+    if volume_demand_confirmed:
         score += 10
         reasons.append("حجم در چند کندل متوالی افزایشی و فشار خرید مثبت است")
-    else:
-        hard_blocks.append("افزایش پیوسته حجم همراه با فشار خرید تأیید نشده است")
 
     if _float(five.get("ema20")) and _float(five.get("ema50")) and five["ema20"] > five["ema50"]:
         score += 10
@@ -97,6 +96,10 @@ def score_opportunity(*, symbol, price_toman, day_change_percent,
     if setup_stage != "buy_confirmed":
         return {"stage": "watch", "score": round(score, 1),
                 "reasons": reasons + ["تأیید نهایی ورود هنوز صادر نشده"],
+                "entry_authorized": False}
+    if not volume_demand_confirmed:
+        return {"stage": "watch", "score": round(score, 1),
+                "reasons": reasons + ["حجم چند کندل اخیر و فشار خرید هنوز تأیید نشده؛ ورود به تعویق افتاد"],
                 "entry_authorized": False}
     if score < float(buy_score):
         return {"stage": "watch", "score": round(score, 1),
