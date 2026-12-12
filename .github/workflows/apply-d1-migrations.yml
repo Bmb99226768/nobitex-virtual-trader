@@ -38,7 +38,7 @@ jobs:
 
       - name: Apply pending remote D1 migrations
         run: |
-          npx --yes wrangler@4 d1 migrations apply nobitex-virtual-history --remote --config wrangler.jsonc --yes
+          npx --yes wrangler@4 d1 migrations apply nobitex-virtual-history --remote --config wrangler.jsonc --force
 
       - name: Verify remote D1 migration status
         run: |
