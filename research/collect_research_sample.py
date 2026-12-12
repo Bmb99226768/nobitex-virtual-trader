@@ -263,7 +263,7 @@ def main():
     }
     print(json.dumps({
         "output": str(args.output),
-        "selected_markets": sum(len(group) for group in result["selection"].values()),
+        "selected_markets": len(result["markets"]) if result["metadata"].get("market_selection_mode") == "all_eligible_markets" else sum(len(group) for group in result["selection"].values()),
         "downloaded_markets": len(result["markets"]),
         "complete_markets": complete,
         "coverage": coverage,
