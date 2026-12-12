@@ -43,7 +43,7 @@ This document distinguishes implemented code from live-runtime integration.
 - Public Nobitex API read-only smoke tests previously succeeded for eligible RLS markets, 5m/15m/1h/4h candles and order book.
 - GitHub Actions unit suite on this branch: 91 tests passed in run [48530705562](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48530705562) (2026-12-10), commit `204bbf21db69ba1a22cb2cdbd8c74a0fe97868d8`).
 - No real order endpoint or account credential exists in the paper broker.
-- No changes were made to the previous private or public scanner repositories or to this repository's `main` branch.
+- The default-branch manual workflow was updated to use the current Cloudflare state secret names; the analysis/runtime implementation remains on `feature/analysis-engine-port`.
 
 - Latest scan-cycle/state-bridge suite: 98 tests passed in run [48532494103](https://github.com/Bmb99226768/nobitex-virtual-trader/actions/runs/48532494103) on 2026-12-10.
 
@@ -57,7 +57,7 @@ This document distinguishes implemented code from live-runtime integration.
 - Position-level partial exits are aggregated by the broker and restored through the D1 adapter. A live Cloudflare restart/recovery test is still outstanding.
 - Bale credentials/chat ID are not configured or tested against a real chat.
 - Five-day report scheduling is not connected.
-- Cron triggers, D1 binding, secrets and Cloudflare Worker runtime deployment are not configured or verified.
+- No cron trigger is enabled. The D1 binding is declared in `wrangler.jsonc`, but remote database availability, applied migrations, Worker deployment and GitHub/Cloudflare secrets still need end-to-end verification.
 - Historical Nobitex-only backtesting/calibration of fast-wave and explosive-momentum thresholds, partial-exit sizing and trailing parameters remains required. These are initial heuristics, not validated against UOMA or a broad sample of rapid movers. The new history collector has unit coverage only; real API pagination, coverage, rate limits and data quality still require a live smoke test. Historical order-book depth is not available in the OHLCV collector, so order-book-dependent explosive signals/fills must not be simulated from current books.
 - The risk budget per position and daily loss limit remain configurable/unconfirmed; no unapproved risk percentage is silently assumed.
 
