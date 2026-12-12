@@ -2,6 +2,7 @@ import unittest
 
 from virtual_trader.intraday_engine import (
     normalize_ohlcv, aggregate_candles, calculate_features, analyze_price_wave,
+    _ema, _ema_series,
 )
 from virtual_trader.trend_engine import classify_market_structure
 from virtual_trader.wave import analyze_long_term_wave
@@ -31,6 +32,20 @@ class PortedAnalysisTests(unittest.TestCase):
         self.assertEqual(len(aggregate_candles(rows[:2],900)),0)
         self.assertEqual(len(aggregate_candles(rows[:3],900)),1)
         self.assertEqual(len(aggregate_candles(rows[:6],900)),2)
+
+    def test_ema_series_matches_prefix_calculation(self):
+        values = [100.0 + index * 0.7 + (index % 5) for index in range(120)]
+        for period in (12, 26):
+            series = _ema_series(values, period)
+            self.assertEqual(len(series), len(values))
+            for end in range(period, len(values) + 1):
+                self.assertAlmostEqual(series[end - 1], _ema(values[:end], period), places=10)
+
+    def test_aggregate_discards_bucket_with_missing_five_minute_slot(self):
+        rows = candles(6)
+        result = aggregate_candles([rows[0], rows[2], rows[3], rows[4], rows[5]], 900)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["time"], rows[3]["time"] // 900 * 900)
 
     def test_features_are_computed_from_closed_contiguous_candles(self):
         result=calculate_features(candles(100),expected_interval_seconds=300)
