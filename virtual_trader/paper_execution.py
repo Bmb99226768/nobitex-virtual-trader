@@ -190,7 +190,7 @@ def execute_paper_cycle(
         # Explosive momentum is watch/alert evidence only. It must never
         # bypass the ordinary strategy's full multi-timeframe BUY confirmation.
         if ordinary.get("stage") != "entry_candidate":
-            if explosive.get("stage") == "explosive_entry_candidate":
+            if explosive.get("stage") == "explosive_candidate":
                 actions.append({
                     "symbol": symbol,
                     "action": "entry_blocked",
@@ -251,7 +251,7 @@ def execute_paper_cycle(
             )
             position.stop_price = Decimal(str(actual_stop))
             position.initial_stop_price = Decimal(str(actual_stop))
-            position.strategy = "explosive" if explosive.get("stage") == "explosive_entry_candidate" else "ordinary"
+            position.strategy = "explosive" if explosive.get("stage") == "explosive_candidate" else "ordinary"
             actions.append({
                 "symbol": symbol, "action": "buy_" + order["status"],
                 "quantity": order["filled_quantity"],
@@ -292,7 +292,7 @@ def execute_paper_cycle(
                         / atr, 6
                     ),
                 },
-                "strategy": "explosive" if explosive.get("stage") == "explosive_entry_candidate" else "ordinary",
+                "strategy": "explosive" if explosive.get("stage") == "explosive_candidate" else "ordinary",
             })
         except Exception as exc:
             errors.append({"symbol": symbol, "stage": "entry",
