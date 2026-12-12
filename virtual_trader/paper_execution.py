@@ -147,9 +147,12 @@ def execute_paper_cycle(
             if position is not None and position.strategy == "explosive" and result["status"] == "holding":
                 fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
                 five_minute_return = (fast.get("windows") or {}).get("5m")
-                bid_value = sum(price * quantity for price, quantity in _levels(book, "bids")[:5])
-                ask_value = sum(price * quantity for price, quantity in _levels(book, "asks")[:5])
-                imbalance = bid_value / ask_value if ask_value > 0 else None
+                try:
+                    bid_value = sum(price * quantity for price, quantity in _levels(book, "bids")[:5])
+                    ask_value = sum(price * quantity for price, quantity in _levels(book, "asks")[:5])
+                    imbalance = bid_value / ask_value if ask_value > 0 else None
+                except (KeyError, TypeError, ValueError, ZeroDivisionError):
+                    imbalance = None
                 explosive_result = supervise_explosive_position(
                     broker, symbol, current_price=float(row["price_toman"]),
                     order_book=book, fee_rate=cfg.fee_rate, timestamp=timestamp,
