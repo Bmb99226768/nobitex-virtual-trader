@@ -35,6 +35,21 @@ def fake_wave(symbol, analysis, previous_state=None, *, now):
 
 
 class RunnerTests(unittest.TestCase):
+    def test_paper_trade_notifications_use_real_line_breaks(self):
+        from runtime.github_actions_runner import _paper_trade_messages
+
+        messages = _paper_trade_messages([{
+            "symbol": "AAAIRT",
+            "action": "buy_filled",
+            "quantity": "10",
+            "average_fill_price": "12000",
+            "stop_price": "11700",
+        }])
+        self.assertEqual(len(messages), 1)
+        message = messages[0]["message"]
+        self.assertIn("\\n", message)
+        self.assertNotIn("\\\\n", message)
+
     def test_builds_state_payload_without_mutating_virtual_portfolio(self):
         broker = PaperBroker()
         state = {"version": 4, "broker_snapshot": broker.snapshot()}
