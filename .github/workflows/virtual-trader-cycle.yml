@@ -41,7 +41,7 @@ jobs:
           test -n "$CLOUDFLARE_STATE_URL"
           test -n "$CLOUDFLARE_STATE_TOKEN"
           case "$CLOUDFLARE_STATE_URL" in https://*) ;; *) exit 1 ;; esac
-      - name: Preflight Cloudflare state endpoint without exposing secrets
+      - name: Preflight authenticated Cloudflare state endpoint
         run: |
           python - <<'PY'
           import os
@@ -51,29 +51,42 @@ jobs:
           from urllib.parse import urlsplit
 
           base = os.environ["CLOUDFLARE_STATE_URL"].strip().rstrip("/")
+          token = os.environ["CLOUDFLARE_STATE_TOKEN"].strip()
           endpoint = base + "/internal/state"
           parsed = urlsplit(endpoint)
           if parsed.scheme != "https" or not parsed.hostname:
               print("STATE_PREFLIGHT_ERROR: invalid HTTPS endpoint")
               sys.exit(1)
 
-          request = urllib.request.Request(endpoint, method="GET")
+          request = urllib.request.Request(
+              endpoint,
+              method="GET",
+              headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+          )
           try:
-              with urllib.request.urlopen(request, timeout=15) as response:
+              with urllib.request.urlopen(request, timeout=20) as response:
                   status = response.status
+                  body = response.read(500).decode("utf-8", "replace")
+                  headers = response.headers
           except urllib.error.HTTPError as error:
               status = error.code
+              body = error.read(500).decode("utf-8", "replace")
+              headers = error.headers
           except Exception as error:
               print(f"STATE_PREFLIGHT_ERROR: network failure ({type(error).__name__})")
               sys.exit(1)
 
           print(f"STATE_ENDPOINT_HOST={parsed.hostname}")
           print(f"STATE_ENDPOINT_PATH={parsed.path}")
-          print(f"STATE_ENDPOINT_UNAUTHENTICATED_STATUS={status}")
-          if status != 401:
-              print("STATE_PREFLIGHT_ERROR: expected HTTP 401 from protected endpoint")
+          print(f"STATE_AUTHENTICATED_STATUS={status}")
+          print(f"STATE_RESPONSE_SERVER={headers.get('server', 'unknown')}")
+          print(f"STATE_RESPONSE_CF_RAY={headers.get('cf-ray', 'unavailable')}")
+          safe_body = " ".join(body.split()).replace(token, "[redacted]")[:300]
+          print(f"STATE_RESPONSE_BODY={safe_body}")
+          if status != 200:
+              print("STATE_PREFLIGHT_ERROR: authenticated state read did not return HTTP 200")
               sys.exit(1)
-          print("STATE_PREFLIGHT_OK: protected endpoint is reachable")
+          print("STATE_PREFLIGHT_OK: authenticated endpoint and state read are working")
           PY
       - name: Run one paper-analysis cycle
         run: python -m runtime.github_actions_runner
