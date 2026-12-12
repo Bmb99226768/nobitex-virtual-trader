@@ -199,19 +199,19 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
     sent = 0
     failed = 0
     retry_symbols = set()
-    notification_events = list(scan["alerts"]) + _paper_trade_messages(execution["actions"])
-    for event in notification_events:
+    # Wave alerts are sent before commit so failed delivery can roll back
+    # their cooldown state. Trade-fill notifications wait until the broker
+    # snapshot is durably committed, preventing phantom buy/sell messages.
+    for event in scan["alerts"]:
         message = event.get("message") or ""
         if not message:
             continue
-        result = bale_sender(message, token=bale_token, chat_id=bale_chat_id)
+        result = bale_sender(message, token=bale_token, chat_id=chat_id)
         if result.get("sent"):
             sent += 1
         else:
             failed += 1
-            # Only wave alerts have cooldown state to roll back on delivery failure.
-            if event in scan["alerts"]:
-                retry_symbols.add(str(event.get("symbol", "")).upper())
+            retry_symbols.add(str(event.get("symbol", "")).upper())
 
     for symbol in retry_symbols:
         previous = (state.get("wave_states") or {}).get(symbol)
@@ -225,6 +225,17 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
                          token=secret, payload=payload)
     if saved.get("saved") is not True:
         raise RunnerError("Cloudflare did not confirm durable state save")
+
+    # Notify simulated fills only after their portfolio state is durable.
+    for event in _paper_trade_messages(execution["actions"]):
+        message = event.get("message") or ""
+        if not message:
+            continue
+        result = bale_sender(message, token=bale_token, chat_id=bale_chat_id)
+        if result.get("sent"):
+            sent += 1
+        else:
+            failed += 1
 
     # Send a compact cycle summary after durable state is committed.
     open_lines = []
