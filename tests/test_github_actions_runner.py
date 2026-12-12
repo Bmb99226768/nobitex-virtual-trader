@@ -131,6 +131,11 @@ class RunnerTests(unittest.TestCase):
                 "status": "ok",
                 "timeframes": {"5m": five, "15m": other, "1h": other, "4h": other},
                 "setup": {"stage": "buy_confirmed"},
+                "short_wave": {"fast_momentum": {
+                    "volume_demand_confirmed": True,
+                    "volume_trend_ratio_3v3": 1.25,
+                    "buy_pressure_proxy": 0.62,
+                }},
                 "explosive_opportunity": {"stage": "watch"},
             }
 
