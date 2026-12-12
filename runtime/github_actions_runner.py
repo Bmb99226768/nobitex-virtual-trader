@@ -97,6 +97,50 @@ def _send_bale(message, *, token, chat_id, timeout=15):
         return {"sent": False, "reason": f"Bale delivery failed ({type(exc).__name__})"}
 
 
+
+
+def _paper_trade_messages(actions):
+    """Build Bale notifications only for simulated buy/sell fills."""
+    messages = []
+    for item in actions or []:
+        if not isinstance(item, dict):
+            continue
+        symbol = str(item.get("symbol") or "نامشخص")
+        action = str(item.get("action") or "")
+        if action.startswith("buy_"):
+            side = "خرید مجازی"
+            order_status = action.removeprefix("buy_")
+            qty = item.get("quantity")
+            price = item.get("average_fill_price")
+            stop = item.get("stop_price")
+            message = (
+                f"🟢 {side} انجام شد — {symbol}\\n"
+                f"وضعیت سفارش: {order_status}\\n"
+                f"مقدار پرشده: {qty}\\n"
+                f"میانگین قیمت اجرا: {price} تومان\\n"
+                f"حد ضرر اولیه: {stop} تومان\\n"
+                "این معامله کاملاً مجازی است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
+            )
+            messages.append({"symbol": symbol, "message": message})
+        elif action == "exit_submitted":
+            order = item.get("exit_order") or {}
+            filled = order.get("filled_quantity")
+            if not filled or float(filled) <= 0:
+                continue
+            status = str(order.get("status") or "نامشخص")
+            price = order.get("average_fill_price")
+            message = (
+                f"🔴 فروش مجازی انجام شد — {symbol}\\n"
+                f"وضعیت سفارش: {status}\\n"
+                f"مقدار فروخته‌شده: {filled}\\n"
+                f"میانگین قیمت اجرا: {price} تومان\\n"
+                f"حد ضرر ثبت‌شده: {item.get('stop_price')} تومان\\n"
+                "این خروج شبیه‌سازی شده است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
+            )
+            messages.append({"symbol": symbol, "message": message})
+    return messages
+
+
 def build_state_payload(state, scan_result, timestamp, broker_snapshot=None):
     return {
         "expected_version": int(state["version"]),
@@ -142,8 +186,9 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
     sent = 0
     failed = 0
     retry_symbols = set()
-    for alert in scan["alerts"]:
-        message = alert.get("message") or ""
+    notification_events = list(scan["alerts"]) + _paper_trade_messages(execution["actions"])
+    for event in notification_events:
+        message = event.get("message") or ""
         if not message:
             continue
         result = bale_sender(message, token=bale_token, chat_id=bale_chat_id)
@@ -151,7 +196,9 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
             sent += 1
         else:
             failed += 1
-            retry_symbols.add(str(alert.get("symbol", "")).upper())
+            # Only wave alerts have cooldown state to roll back on delivery failure.
+            if event in scan["alerts"]:
+                retry_symbols.add(str(event.get("symbol", "")).upper())
 
     for symbol in retry_symbols:
         previous = (state.get("wave_states") or {}).get(symbol)
