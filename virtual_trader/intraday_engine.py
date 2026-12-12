@@ -59,26 +59,26 @@ def candles_from_udf(payload, now_ts, interval_seconds=300):
 
 
 def aggregate_candles(candles, interval_seconds=900):
+    rows = normalize_ohlcv(candles)
     buckets = {}
-    for row in normalize_ohlcv(candles):
+    for row in rows:
         key = int(row["time"]) // interval_seconds * interval_seconds
-        group = buckets.setdefault(key, {"time": key, "open": row["open"], "high": row["high"], "low": row["low"], "close": row["close"], "volume": 0.0, "count": 0})
+        group = buckets.setdefault(key, {
+            "time": key, "open": row["open"], "high": row["high"],
+            "low": row["low"], "close": row["close"], "volume": 0.0,
+            "times": [],
+        })
         group["high"] = max(group["high"], row["high"])
         group["low"] = min(group["low"], row["low"])
         group["close"] = row["close"]
         group["volume"] += row["volume"]
-        group["count"] += 1
+        group["times"].append(int(row["time"]))
     expected = interval_seconds // 300
     result = []
     for key, group in sorted(buckets.items()):
         expected_times = [key + offset * 300 for offset in range(expected)]
-        actual_times = sorted(
-            row["time"] for row in normalize_ohlcv(candles)
-            if key <= int(row["time"]) < key + interval_seconds
-        )
-        # Three bars somewhere inside a bucket are not enough: all expected
-        # five-minute slots must exist, otherwise the 15m candle is incomplete.
-        if group["count"] != expected or actual_times != expected_times:
+        # Every expected 5m slot must exist; partial buckets are discarded.
+        if group["times"] != expected_times:
             continue
         result.append({k: group[k] for k in ("time", "open", "high", "low", "close", "volume")})
     return result
@@ -92,6 +92,19 @@ def _ema(values, period):
     for value in values[period:]:
         result = alpha * value + (1 - alpha) * result
     return result
+
+
+def _ema_series(values, period):
+    """Return EMA values in one pass, using the same SMA seed as _ema."""
+    if len(values) < period:
+        return []
+    alpha = 2.0 / (period + 1)
+    result = statistics.fmean(values[:period])
+    series = [None] * (period - 1) + [result]
+    for value in values[period:]:
+        result = alpha * value + (1 - alpha) * result
+        series.append(result)
+    return series
 
 
 def _rsi(values, period=14):
@@ -126,9 +139,12 @@ def calculate_features(candles, expected_interval_seconds=None):
         return {"status": "insufficient_data", "candles": len(rows)}
     closes = [r["close"] for r in rows]
     volumes = [r["volume"] for r in rows]
-    macd_values = []
-    for end in range(26, len(closes) + 1):
-        macd_values.append(_ema(closes[:end], 12) - _ema(closes[:end], 26))
+    ema12_series = _ema_series(closes, 12)
+    ema26_series = _ema_series(closes, 26)
+    macd_values = [
+        ema12_series[index] - ema26_series[index]
+        for index in range(25, len(closes))
+    ]
     signal = _ema(macd_values, 9) if len(macd_values) >= 9 else None
     tr = [max(rows[i]["high"] - rows[i]["low"], abs(rows[i]["high"] - rows[i-1]["close"]), abs(rows[i]["low"] - rows[i-1]["close"])) for i in range(1, len(rows))]
     atr = statistics.fmean(tr[-14:]) if len(tr) >= 14 else None
