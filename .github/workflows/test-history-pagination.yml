@@ -33,7 +33,7 @@ jobs:
       - name: Install project
         run: python -m pip install -e .
 
-      - name: Fetch one market using three historical pages
+      - name: Fetch one market up to 3,000 candles and confirm API history exhaustion
         run: python -m research.test_history_pagination
 
       - name: Upload pagination diagnostics
