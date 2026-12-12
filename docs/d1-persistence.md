@@ -3,7 +3,7 @@
 ## What is implemented
 
 - `storage.d1_repository.D1PaperRepository` loads and restores the paper broker.
-- The adapter persists portfolio cash/version/sequence, open positions, stop state,
+- The adapter persists portfolio cash/version/sequence, open positions, strategy identity, original and trailing stop state,
   explosive partial-exit state, orders, fills, completed trades and early-wave alert state.
 - A D1 `batch()` groups a state transition and its ledger writes into one atomic
   transaction.
@@ -22,6 +22,7 @@ Apply both migrations in order:
 1. `migrations/0001_init.sql`
 2. `migrations/0002_paper_broker_persistence.sql`
 3. `migrations/0003_scan_cursor.sql`
+4. `migrations/0004_position_recovery_metadata.sql`
 
 The second migration adds broker restoration fields and the write guard. Do not
 apply it manually more than once; use Wrangler's migration tracking.
