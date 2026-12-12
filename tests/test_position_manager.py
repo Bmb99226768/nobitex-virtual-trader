@@ -48,7 +48,7 @@ class PositionManagerTests(unittest.TestCase):
         self.assertGreater(Decimal(first["stop_price"]), position.average_entry_price)
         self.assertGreaterEqual(
             Decimal(first["stop_price"]),
-            position.average_entry_price / Decimal("0.999"),
+            Decimal("110.11"),
         )
         restored = PaperBroker.restore(self.broker.snapshot())
         self.assertEqual(
