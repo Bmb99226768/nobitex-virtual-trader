@@ -20,17 +20,22 @@ class PositionManagerConfig:
     activation_atr: float
     trail_atr_multiple: float
     structure_buffer_atr: float
+    break_even_activation_r: float = 1.0
+    break_even_exit_slippage_rate: float = 0.001
 
     def __post_init__(self):
         values = (
             self.initial_atr_multiple, self.support_buffer_atr,
             self.activation_atr, self.trail_atr_multiple,
-            self.structure_buffer_atr,
+            self.structure_buffer_atr, self.break_even_activation_r,
+            self.break_even_exit_slippage_rate,
         )
         if any(v <= 0 for v in (self.initial_atr_multiple,
                                 self.trail_atr_multiple)) or any(
             v < 0 for v in (self.support_buffer_atr, self.activation_atr,
-                            self.structure_buffer_atr)
+                            self.structure_buffer_atr,
+                            self.break_even_activation_r,
+                            self.break_even_exit_slippage_rate)
         ):
             raise ValueError("Invalid position-manager parameters")
 
@@ -51,9 +56,23 @@ def supervise_position(broker, symbol, *, current_price, atr, support_price,
             support_buffer_atr=config.support_buffer_atr,
         )
         position.stop_price = type(position.average_entry_price)(str(stop))
+    entry = float(position.average_entry_price)
+    original_stop = float(position.initial_stop_price or position.stop_price)
+    initial_risk = entry - original_stop
+    high_watermark = max(float(position.high_watermark or entry), float(current_price))
+    # average_entry_price already includes the buy fee in the paper broker.
+    # Lift the stop to net break-even only after a full initial 1R move.
+    break_even_stop = entry / (
+        (1.0 - float(fee_rate)) *
+        (1.0 - config.break_even_exit_slippage_rate)
+    )
+    protective_stop = float(position.stop_price)
+    if initial_risk > 0 and high_watermark >= entry + initial_risk * config.break_even_activation_r:
+        protective_stop = max(protective_stop, break_even_stop)
+
     state = StopState(
-        entry_price=float(position.average_entry_price),
-        stop_price=float(position.stop_price),
+        entry_price=entry,
+        stop_price=protective_stop,
         high_watermark=float(position.high_watermark or position.average_entry_price),
         active=position.trailing_active,
         exit_triggered=position.stop_exit_triggered,
