@@ -15,7 +15,7 @@ from research.nobitex_history import download_history
 def main() -> None:
     symbol = "BTCIRT"
     resolution = "5"
-    target_count = 1200
+    target_count = 3000
     page_size = 500
     end_timestamp = int(time.time())
     client = NobitexPublicMarketData()
@@ -61,8 +61,8 @@ def main() -> None:
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
     data_pages = [item for item in dataset.page_diagnostics if item["result"] == "data"]
-    if len(dataset.candles) != target_count or dataset.pages_fetched < 3:
-        raise SystemExit("Pagination smoke test failed: 1,200 candles across at least 3 pages were not received.")
+    if len(dataset.candles) != target_count or dataset.pages_fetched < 6:
+        raise SystemExit("Pagination smoke test failed: 3,000 candles across at least 6 pages were not received.")
     if len(data_pages) < 3 or any(item["new_unique_count"] <= 0 for item in data_pages):
         raise SystemExit("Pagination smoke test failed: one or more pages made no unique progress.")
 
