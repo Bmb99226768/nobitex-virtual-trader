@@ -65,6 +65,16 @@ class WaveAlertTests(unittest.TestCase):
         self.assertEqual(result["alert"]["type"], "wave_acceleration_late")
         self.assertIn("ورود دیرهنگام", result["alert"]["message"])
 
+    def test_six_hour_explosive_move_triggers_late_alert_without_short_hourly_signal(self):
+        snapshot = analysis(price=130.0)
+        snapshot["explosive_momentum"] = {
+            "returns": {"240m": 10.0, "300m": 15.0, "360m": 22.0}
+        }
+        result = classify_wave_alert("PONSIRT", snapshot, now=1000)
+        self.assertEqual(result["alert"]["type"], "wave_acceleration_late")
+        self.assertIn("6h +22.00٪", result["alert"]["message"])
+        self.assertIn("تأیید خرید نیست", result["alert"]["message"])
+
     def test_first_wave_alert_is_early_and_not_buy_confirmation(self):
         result = classify_wave_alert("PONSIRT", analysis(h1=2.6), now=1000)
         self.assertEqual(result["alert"]["type"], "wave_start")
