@@ -40,7 +40,7 @@ class FakeD1:
         self.connection = sqlite3.connect(":memory:")
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
-        for migration in ("0001_init.sql", "0002_paper_broker_persistence.sql", "0003_scan_cursor.sql"):
+        for migration in ("0001_init.sql", "0002_paper_broker_persistence.sql", "0003_scan_cursor.sql", "0004_position_recovery_metadata.sql"):
             sql = (ROOT / "migrations" / migration).read_text(encoding="utf-8")
             self.connection.executescript(sql)
 
@@ -189,6 +189,28 @@ class D1PaperRepositoryTests(unittest.TestCase):
             ).first()
             self.assertEqual(counts["fills"], len(broker.fills))
             self.assertEqual(counts["orders"], len(broker.orders))
+        asyncio.run(run())
+
+    def test_position_strategy_and_original_stop_survive_repository_restart(self):
+        async def run():
+            repo = D1PaperRepository(self.db)
+            broker = await repo.load()
+            broker.submit_market_buy(
+                "ABCIRT", book(), budget_toman=100000,
+                fee_rate=0, timestamp=450,
+            )
+            position = broker.positions["ABCIRT"]
+            position.strategy = "explosive"
+            position.initial_stop_price = Decimal("95")
+            position.stop_price = Decimal("112")
+            await repo.save(broker, timestamp=451)
+
+            restored_repo = D1PaperRepository(self.db)
+            restored = await restored_repo.load()
+            recovered = restored.positions["ABCIRT"]
+            self.assertEqual(recovered.strategy, "explosive")
+            self.assertEqual(recovered.initial_stop_price, Decimal("95"))
+            self.assertEqual(recovered.stop_price, Decimal("112"))
         asyncio.run(run())
 
     def test_wave_alert_state_survives_repository_restart(self):
