@@ -47,8 +47,8 @@ class RunnerTests(unittest.TestCase):
         }])
         self.assertEqual(len(messages), 1)
         message = messages[0]["message"]
-        self.assertIn("\\n", message)
-        self.assertNotIn("\\\\n", message)
+        self.assertIn("\n", message)
+        self.assertNotIn("\\n", message)
 
     def test_builds_state_payload_without_mutating_virtual_portfolio(self):
         broker = PaperBroker()
