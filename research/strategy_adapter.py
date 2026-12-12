@@ -1,16 +1,19 @@
 """No-lookahead adapter from production multi-timeframe analysis to OHLCV replay.
 
-The adapter intentionally has no historical order-book input. It can replay
-candle-driven setup stages, but cannot validate spread/depth-dependent entries,
-explosive confirmations, or realistic order-book fills.
+Historical order-book data is unavailable. The adapter therefore requires an
+explicit assumed spread and applies the production ordinary-entry score/gates.
+It cannot validate depth, explosive entries, or historical executable fills.
 """
 from __future__ import annotations
 
+import math
 from typing import Iterable, Mapping
 
 from virtual_trader.analysis_service import analyze_market_snapshot
+from virtual_trader.strategy import score_opportunity
 
 INTERVALS = {"5m": 300, "1h": 3600, "4h": 14400}
+MAX_ASSUMED_SPREAD_PERCENT = 2.0
 
 
 def _normalize_rows(rows: Iterable[Mapping], timeframe: str):
@@ -31,7 +34,7 @@ def _normalize_rows(rows: Iterable[Mapping], timeframe: str):
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
         values = [row[k] for k in ("open", "high", "low", "close", "volume")]
-        if row["time"] <= 0 or any(v != v or abs(v) == float("inf") for v in values):
+        if row["time"] <= 0 or any(not math.isfinite(v) for v in values):
             continue
         if min(row[k] for k in ("open", "high", "low", "close")) <= 0 or row["volume"] < 0:
             continue
@@ -51,16 +54,26 @@ def build_multitimeframe_signal_fn(
     candles_1h: Iterable[Mapping],
     candles_4h: Iterable[Mapping],
     symbol: str,
+    assumed_spread_percent: float,
 ):
-    """Build replay callback; higher timeframes are strictly as-of each 5m close.
+    """Build a replay callback with strict higher-timeframe and entry-gate rules.
 
-    Output actions are generic replay intents. A buy is only emitted for the
-    production setup stage 'buy_confirmed'. No order-book-dependent explosive
-    entry can be emitted by this adapter.
+    The spread is an explicit scenario assumption, not historical market data.
+    A buy intent is emitted only when score_opportunity returns entry_candidate,
+    which includes the production volume-demand confirmation gate. The replay
+    engine fills at the next 5m open. No order-book-dependent explosive entry
+    is evaluated.
     """
     normalized_symbol = str(symbol).strip().upper()
     if not normalized_symbol.endswith("IRT") or not normalized_symbol[:-3].isalnum():
         raise ValueError("Only Nobitex IRT symbols are supported")
+    try:
+        assumed_spread = float(assumed_spread_percent)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("assumed_spread_percent must be numeric") from None
+    if not math.isfinite(assumed_spread) or not 0 <= assumed_spread <= MAX_ASSUMED_SPREAD_PERCENT:
+        raise ValueError("assumed_spread_percent must be between 0 and 2")
+
     hourly = _normalize_rows(candles_1h, "1h")
     four_hour = _normalize_rows(candles_4h, "4h")
 
@@ -71,8 +84,6 @@ def build_multitimeframe_signal_fn(
         if not five:
             return {"action": "hold", "reason": "missing_5m_data"}
         decision_close = int(current_5m["time"]) + INTERVALS["5m"]
-        # The callback must never receive a candle that was still open at the
-        # five-minute decision boundary.
         five = _as_of(five, INTERVALS["5m"], decision_close)
         one_hour = _as_of(hourly, INTERVALS["1h"], decision_close)
         four_hours = _as_of(four_hour, INTERVALS["4h"], decision_close)
@@ -94,18 +105,32 @@ def build_multitimeframe_signal_fn(
             symbol=normalized_symbol,
         )
         setup = analysis.get("setup") or {}
-        stage = setup.get("stage", "unknown")
-        if stage == "buy_confirmed":
+        setup_stage = setup.get("stage", "unknown")
+        opportunity = score_opportunity(
+            symbol=normalized_symbol,
+            price_toman=price,
+            day_change_percent=day_change,
+            analysis=analysis,
+            order_book={"spread_percent": assumed_spread},
+        )
+        opportunity_stage = opportunity.get("stage", "watch")
+
+        if opportunity_stage == "entry_candidate":
             action = "buy"
-        elif stage in {"exit", "sell", "sell_confirmed"}:
+        elif setup_stage in {"exit", "sell", "sell_confirmed"}:
             action = "sell"
         else:
             action = "hold"
+
         return {
             "action": action,
-            "reason": "production_setup_" + str(stage),
+            "reason": "production_opportunity_" + str(opportunity_stage),
             "decision_time": decision_close,
-            "setup_stage": stage,
+            "setup_stage": setup_stage,
+            "opportunity_stage": opportunity_stage,
+            "opportunity_score": opportunity.get("score"),
+            "opportunity_reasons": opportunity.get("reasons", []),
+            "opportunity_blocks": opportunity.get("blocks", []),
             "analysis_status": analysis.get("status"),
             "timeframe_candle_times": {
                 "5m": (analysis.get("timeframes", {}).get("5m") or {}).get("candle_time"),
@@ -114,6 +139,7 @@ def build_multitimeframe_signal_fn(
                 "4h": (analysis.get("timeframes", {}).get("4h") or {}).get("candle_time"),
             },
             "order_book_available": False,
+            "assumed_spread_percent": assumed_spread,
             "explosive_entry_evaluated": False,
         }
 
