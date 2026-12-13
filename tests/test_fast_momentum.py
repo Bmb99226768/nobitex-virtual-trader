@@ -9,15 +9,13 @@ def sample_candles(*, rising_volume=True, bullish=True):
         volume = 100.0
         if rising_volume and i >= 10:
             volume = 150.0
-        if bullish:
-            open_price, close = 100.0, 101.0
-        else:
-            open_price, close = 101.0, 100.0
+        open_price = 100.0 * ((1.008 if bullish else 0.992) ** i)
+        close = open_price * (1.008 if bullish else 0.992)
         rows.append({
             "time": 1_800_000_000 + i * 300,
             "open": open_price,
-            "high": 102.0,
-            "low": 99.0,
+            "high": max(open_price, close) * 1.005,
+            "low": min(open_price, close) * 0.995,
             "close": close,
             "volume": volume,
         })
