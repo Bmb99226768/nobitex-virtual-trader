@@ -1,7 +1,10 @@
 {
-  "request_id": "inspect-wet-xpl-cake-chz-candles-schema",
+  "request_id": "verify-paper-state-after-timeout-failure-2026-12-13",
   "operations": [
-    "d1_schema",
-    "d1_row_counts"
+    "d1_ledger_details",
+    "d1_row_counts",
+    "d1_cron_audit",
+    "worker_cron_status",
+    "worker_scheduled_invocations"
   ]
 }
