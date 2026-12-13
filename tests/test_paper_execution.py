@@ -2,10 +2,10 @@ import unittest
 from decimal import Decimal
 
 from virtual_trader.paper_broker import PaperBroker
-from virtual_trader.paper_execution import PaperExecutionConfig, execute_paper_cycle
+from virtual_trader.paper_execution import PaperExecutionConfig, execute_paper_cycle, assess_reward_room
 
 
-def market_row(stage="entry_candidate"):
+def market_row(stage="entry_candidate", resistance_high=12600):
     candles = []
     for i in range(20):
         candles.append({
@@ -21,6 +21,12 @@ def market_row(stage="entry_candidate"):
         "analysis": {
             "timeframes": {
                 "5m": {"status": "ok", "atr14": 100, "recent_candles": candles},
+                "4h": {"status": "ok", "recent_candles": [
+                    {"time": 2000 + i * 14400, "open": 12000,
+                     "high": resistance_high, "low": 11900,
+                     "close": 12000, "volume": 100}
+                    for i in range(20)
+                ]},
             },
         },
         "order_book": {
@@ -57,6 +63,28 @@ class PaperExecutionTests(unittest.TestCase):
             diagnostics["actual_fill_stop_distance_atr"],
             diagnostics["actual_fill_stop_distance_toman"] / 100.0,
         )
+
+
+    def test_nearby_four_hour_resistance_blocks_entry(self):
+        broker = PaperBroker()
+        report = execute_paper_cycle(
+            broker, {"results": [market_row(resistance_high=12200)]},
+            timestamp=10, config=PaperExecutionConfig(fee_rate=0.001),
+        )
+        self.assertEqual(len(broker.positions), 0)
+        self.assertEqual(report["paper_orders_executed"], 0)
+        self.assertEqual(report["actions"][0]["action"], "entry_blocked")
+        self.assertLess(report["actions"][0]["reward_room"]["net_room_percent"], 4.0)
+
+    def test_missing_four_hour_resistance_history_fails_closed(self):
+        broker = PaperBroker()
+        row = market_row()
+        row["analysis"]["timeframes"].pop("4h")
+        report = execute_paper_cycle(broker, {"results": [row]}, timestamp=10)
+        self.assertEqual(len(broker.positions), 0)
+        self.assertEqual(report["paper_orders_executed"], 0)
+        self.assertEqual(report["actions"][0]["action"], "entry_blocked")
+        self.assertIn("۴ساعته", report["actions"][0]["reason"])
 
     def test_existing_position_is_closed_when_its_stop_is_hit(self):
         broker = PaperBroker()
