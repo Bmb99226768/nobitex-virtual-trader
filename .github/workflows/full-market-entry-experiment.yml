@@ -16,19 +16,24 @@ on:
         type: string
 
 permissions:
+  actions: read
   contents: read
 
+# Keep this experiment in its own queue so production runs cannot cancel it.
+# The explicit preflight below prevents simultaneous Nobitex API scans.
 concurrency:
-  group: nobitex-virtual-trader-cycle
+  group: nobitex-full-market-entry-experiment
   cancel-in-progress: false
 
 jobs:
   full-market-experiment:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 180
     env:
       SCAN_BATCH_SIZE: ${{ inputs.batch_size || '200' }}
       NOBITEX_REQUEST_DELAY_SECONDS: "0.75"
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
     steps:
       - name: Checkout experimental branch
         uses: actions/checkout@v4
@@ -36,6 +41,53 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Wait until production scan is stopped
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import time
+          import urllib.request
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GITHUB_TOKEN"]
+          url = f"https://api.github.com/repos/{repo}/actions/runs?branch=main&per_page=50"
+          deadline = time.monotonic() + 2 * 60 * 60
+
+          while True:
+              request = urllib.request.Request(
+                  url,
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "Nobitex-Full-Market-Experiment",
+                  },
+              )
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  data = json.load(response)
+
+              active = [
+                  run for run in data.get("workflow_runs", [])
+                  if run.get("path") == ".github/workflows/virtual-trader-cycle.yml"
+                  and run.get("status") in {"queued", "pending", "in_progress"}
+              ]
+              if not active:
+                  print("PRODUCTION_IDLE: no active main-branch virtual trader cycle.")
+                  break
+
+              print("WAITING_FOR_PRODUCTION_IDLE:", json.dumps([
+                  {"id": run["id"], "status": run["status"],
+                   "created_at": run["created_at"]}
+                  for run in active
+              ]))
+              if time.monotonic() >= deadline:
+                  raise SystemExit(
+                      "Timed out: production cron is still launching cycles. "
+                      "Pause the Cloudflare cron temporarily, then rerun this workflow."
+                  )
+              time.sleep(20)
+          PY
       - name: Run full-universe read-only experiment
         run: python -m runtime.full_market_entry_experiment
       - name: Upload complete per-market report
