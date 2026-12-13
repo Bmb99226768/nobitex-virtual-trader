@@ -91,6 +91,7 @@ jobs:
               "worker_cron_status",
               "worker_scheduled_invocations",
               "worker_observability_errors",
+              "worker_observability_events",
               "deploy_worker",
           }
           operations = request.get("operations")
