@@ -38,6 +38,45 @@ class PortfolioTests(unittest.TestCase):
         self.assertGreater(trade["entry_fee_toman"],0)
         self.assertGreater(trade["exit_fee_toman"],0)
 
+    def test_signal_diagnostics_explain_watch_decisions_without_trades(self):
+        def watch_factory(symbol, bundle_data):
+            def signal(_symbol, history, current):
+                return {
+                    "action": "hold",
+                    "setup_stage": "not_ready",
+                    "opportunity_stage": "watch",
+                    "analysis_status": "insufficient_data",
+                    "timeframe_statuses": {
+                        "5m": "ok",
+                        "15m": "insufficient_data",
+                        "1h": "ok",
+                        "4h": "ok",
+                    },
+                    "opportunity_blocks": [],
+                    "opportunity_reasons": ["تحلیل چندتایم‌فریمی کامل نیست"],
+                    "setup_reasons": ["داده ۱۵ دقیقه‌ای کافی نیست"],
+                }
+            return signal
+
+        result = replay_portfolio(
+            {"AAAIRT": bundle([10000] * 40)},
+            signal_fn_factory=watch_factory,
+        )
+        diagnostics = result["signal_diagnostics"]
+        self.assertEqual(result["trade_count"], 0)
+        self.assertEqual(diagnostics["evaluated_signals"], 40)
+        self.assertEqual(diagnostics["buy_signals"], 0)
+        self.assertEqual(diagnostics["actions"], {"hold": 40})
+        self.assertEqual(diagnostics["opportunity_stages"], {"watch": 40})
+        self.assertEqual(
+            diagnostics["timeframe_statuses"]["15m"],
+            {"insufficient_data": 40},
+        )
+        self.assertEqual(
+            diagnostics["opportunity_reasons"],
+            {"تحلیل چندتایم‌فریمی کامل نیست": 40},
+        )
+
     def test_invalid_risk_limits_rejected(self):
         with self.assertRaises(ValueError): PortfolioConfig(max_positions=4)
         with self.assertRaises(ValueError): PortfolioConfig(risk_percent_per_trade=2.1)
