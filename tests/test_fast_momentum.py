@@ -31,16 +31,39 @@ class FastMomentumVolumeTests(unittest.TestCase):
         self.assertGreaterEqual(result["volume_trend_ratio_3v3"], 1.10)
         self.assertGreaterEqual(result["buy_pressure_proxy"], 0.55)
         self.assertTrue(result["volume_demand_confirmed"])
+        self.assertTrue(result["early_impulse"])
 
     def test_high_volume_with_bearish_candles_is_not_buy_confirmation(self):
         result = analyze_fast_momentum(sample_candles(bullish=False))
         self.assertGreaterEqual(result["volume_trend_ratio_3v3"], 1.10)
         self.assertFalse(result["volume_demand_confirmed"])
+        self.assertFalse(result["early_impulse"])
 
     def test_flat_volume_is_not_buy_confirmation(self):
         result = analyze_fast_momentum(sample_candles(rising_volume=False))
         self.assertLess(result["volume_trend_ratio_3v3"], 1.10)
         self.assertFalse(result["volume_demand_confirmed"])
+
+    def test_one_percent_short_fluctuation_without_continuation_is_not_early_wave(self):
+        rows = sample_candles()
+        # Replace the last candles with the CHZ-like pattern: only ~1.1% over
+        # 10-15m, negative 30m/longer context and no sustained continuation.
+        for index in range(len(rows)):
+            rows[index]["open"] = 100.0
+            rows[index]["close"] = 100.0
+            rows[index]["high"] = 100.2
+            rows[index]["low"] = 99.8
+            rows[index]["volume"] = 100.0
+        rows[-3]["close"] = 100.4
+        rows[-3]["high"] = 100.5
+        rows[-2]["open"] = 100.4
+        rows[-2]["close"] = 100.7
+        rows[-2]["high"] = 100.8
+        rows[-1]["open"] = 100.7
+        rows[-1]["close"] = 101.1
+        rows[-1]["high"] = 101.2
+        result = analyze_fast_momentum(rows)
+        self.assertFalse(result["early_impulse"])
 
 
 if __name__ == "__main__":
