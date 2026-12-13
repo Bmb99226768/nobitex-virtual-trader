@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 10
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_STATE_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
       CLOUDFLARE_WORKER_NAME: nobitex-virtual-trader
       CLOUDFLARE_D1_DATABASE_ID: 433ff641-b5a5-4477-8da4-d57a7c003b0d
@@ -85,6 +86,7 @@ jobs:
               "d1_migrations",
               "d1_row_counts",
               "d1_ledger_details",
+              "dispatch_paper_cycle_test",
               "deploy_worker",
           }
           operations = request.get("operations")
@@ -282,6 +284,25 @@ jobs:
                               "SELECT symbol, quantity, average_entry_price_toman, total_entry_cost_toman, stop_price_toman, opened_at, updated_at FROM positions ORDER BY symbol"
                           ),
                       })
+
+                  elif operation == "dispatch_paper_cycle_test":
+                      state_token = os.environ.get("CLOUDFLARE_STATE_TOKEN", "").strip()
+                      if not state_token:
+                          raise RuntimeError("CLOUDFLARE_STATE_TOKEN is not configured")
+                      req = urllib.request.Request(
+                          "https://nobitex-virtual-trader.maryam-bahram95.workers.dev/internal/dispatch-test",
+                          data=b"{}",
+                          method="POST",
+                          headers={
+                              "Authorization": "Bearer " + state_token,
+                              "Accept": "application/json",
+                              "Content-Type": "application/json",
+                              "User-Agent": "NobitexVirtualTrader-CloudflareOps/1.0",
+                          },
+                      )
+                      with urllib.request.urlopen(req, timeout=30) as response:
+                          body = json.loads(response.read().decode("utf-8"))
+                          reports.append({"operation": operation, "http_status": response.status, "result": body})
 
                   elif operation == "deploy_worker":
                       reports.append({
