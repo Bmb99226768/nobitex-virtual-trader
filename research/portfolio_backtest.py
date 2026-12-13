@@ -289,6 +289,22 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
                 decision = callbacks[symbol](symbol, data[symbol][:i+1], bar)
                 decisions += 1
                 _record_signal_diagnostics(decision)
+                if isinstance(decision, Mapping):
+                    fast_diag = decision.get("fast_momentum_diagnostics") or {}
+                    if decision.get("setup_stage") == "buy_confirmed" or fast_diag.get("early_impulse") is True:
+                        if len(diagnostic_candidates) < 500:
+                            diagnostic_candidates.append({
+                                "symbol": symbol, "decision_time": decision.get("decision_time"),
+                                "setup_stage": decision.get("setup_stage"),
+                                "opportunity_stage": decision.get("opportunity_stage"),
+                                "opportunity_score": decision.get("opportunity_score"),
+                                "setup_reasons": decision.get("setup_reasons", []),
+                                "opportunity_reasons": decision.get("opportunity_reasons", []),
+                                "opportunity_blocks": decision.get("opportunity_blocks", []),
+                                "timeframe_statuses": decision.get("timeframe_statuses", {}),
+                                "fast_momentum": fast_diag,
+                                "explosive_opportunity_stage": decision.get("explosive_opportunity_stage"),
+                            })
                 if isinstance(decision, Mapping) and str(decision.get("action","hold")).lower() == "buy":
                     pending[symbol] = dict(decision, signal_time=int(ts))
             except Exception as exc:
