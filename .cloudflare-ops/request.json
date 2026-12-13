@@ -1,10 +1,7 @@
 {
-  "request_id": "verify-cron-after-env-parameter-fix-1400z-2026-12-13",
+  "request_id": "deploy-cron-argument-mapping-diagnostic-2026-12-13",
   "operations": [
-    "worker_scheduled_invocations",
-    "worker_observability_errors",
-    "worker_cron_status",
-    "d1_cron_audit",
-    "worker_deployments"
+    "deploy_worker",
+    "worker_schedules"
   ]
 }
