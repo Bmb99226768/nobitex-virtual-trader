@@ -104,11 +104,27 @@ def _default_transport(url: str, params: Mapping[str, str], timeout: float) -> M
         headers={"Accept": "application/json", "User-Agent": "NobitexVirtualTrader/0.1"},
         method="GET",
     )
-    try:
-        with urlopen(request, timeout=timeout) as response:
-            payload = response.read()
-    except (HTTPError, URLError, TimeoutError, OSError) as exc:
-        raise MarketDataError(f"Nobitex public API request failed: {exc}") from exc
+    payload = None
+    last_error: Exception | None = None
+    # Public market stats occasionally stall. Retry transient network failures
+    # once with a longer default timeout; never retry malformed responses or
+    # permanent HTTP client errors.
+    for attempt in range(2):
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                payload = response.read()
+            break
+        except HTTPError as exc:
+            last_error = exc
+            if exc.code not in {408, 425, 429, 500, 502, 503, 504} or attempt == 1:
+                raise MarketDataError(f"Nobitex public API request failed: {exc}") from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            last_error = exc
+            if attempt == 1:
+                raise MarketDataError(f"Nobitex public API request failed: {exc}") from exc
+        time.sleep(1.0)
+    if payload is None:
+        raise MarketDataError(f"Nobitex public API request failed: {last_error}")
     try:
         decoded = json.loads(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -125,7 +141,7 @@ class NobitexPublicMarketData:
         self,
         transport: Transport | None = None,
         *,
-        timeout_seconds: float = 10.0,
+        timeout_seconds: float = 20.0,
         max_orderbook_age_ms: int = 15_000,
         clock: Callable[[], float] = time.time,
     ) -> None:
