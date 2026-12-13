@@ -1,9 +1,7 @@
 {
-  "request_id": "verify-cron-after-diagnostic-deploy-1345z-2026-12-13",
+  "request_id": "deploy-correct-scheduled-env-2026-12-13",
   "operations": [
-    "worker_scheduled_invocations",
-    "worker_observability_errors",
-    "worker_cron_status",
-    "d1_cron_audit"
+    "deploy_worker",
+    "worker_schedules"
   ]
 }
