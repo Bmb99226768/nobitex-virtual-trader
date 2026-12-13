@@ -26,12 +26,12 @@ class PortfolioTests(unittest.TestCase):
         result=replay_portfolio(markets,signal_fn_factory=factory,config=cfg)
         self.assertLessEqual(result["max_simultaneous_positions"],3)
         self.assertEqual(result["markets_replayed"],4)
-        self.assertGreaterEqual(result["rejected_entries"].get("position_cap",0),1)
+        self.assertGreaterEqual(result["rejected_entries"].get("position_cap",0),1, msg=str({k:result[k] for k in ("rejected_entries","events","decisions_evaluated","max_simultaneous_positions")}))
         self.assertEqual(result["assumptions"]["real_orders_submitted"],0)
 
     def test_next_open_execution_and_costs(self):
         result=replay_portfolio({"AAAIRT":bundle([10000]*40)},signal_fn_factory=factory)
-        self.assertEqual(result["trade_count"],1)
+        self.assertEqual(result["trade_count"],1, msg=str({k:result[k] for k in ("rejected_entries","events","decisions_evaluated","markets_replayed")}))
         trade=result["trades"][0]
         self.assertEqual(trade["entry_time"],31*300)
         self.assertGreater(trade["entry_price_toman"],10000)
