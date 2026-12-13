@@ -53,9 +53,9 @@ jobs:
         run: |
           python -m research.collect_research_sample \
             --all-markets \
-            --candidate-limit "${{ inputs.candidate_limit }}" \
-            --count-per-group "${{ inputs.count_per_group }}" \
-            --request-delay "${{ inputs.request_delay }}" \
+            --candidate-limit "${{ inputs.candidate_limit || '15' }}" \
+            --count-per-group "${{ inputs.count_per_group || '3' }}" \
+            --request-delay "${{ inputs.request_delay || '1.0' }}" \
             --candles-5m 3000 \
             --candles-1h 500 \
             --candles-4h 500 \
