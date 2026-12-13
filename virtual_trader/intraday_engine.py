@@ -197,17 +197,34 @@ def evaluate_early_setup(five, fifteen, hourly=None, four_hour=None, live_price=
         isinstance(price_wave, dict)
         and bool(price_wave.get("triggers"))
     )
-    # A rise-pullback-early-recovery pattern may enter the internal watchlist
-    # while momentum indicators catch up, but it cannot bypass hard safety filters.
+    # A controlled pullback may remain under observation when both higher
+    # timeframes still show an uptrend. This never grants a buy by itself.
+    hourly_structure = (hourly.get("market_structure") or {}).get("status") if isinstance(hourly, dict) else None
+    four_hour_structure = (four_hour.get("market_structure") or {}).get("status") if isinstance(four_hour, dict) else None
+    higher_trend_confirmed = (
+        isinstance(hourly, dict) and hourly.get("status") == "ok"
+        and isinstance(four_hour, dict) and four_hour.get("status") == "ok"
+        and hourly_structure == "uptrend" and four_hour_structure == "uptrend"
+    )
+    controlled_correction = (
+        wave_recovery and higher_trend_confirmed
+        and five_structure not in ("range", "insufficient_data")
+        and fifteen_structure not in ("range", "insufficient_data")
+        and rsi is not None and 40 <= rsi <= 75
+        and not bool(atr and ema20 and close and (close - ema20) / atr > 2.5)
+    )
     hard_wave_block = (
-        five_structure in ("downtrend", "range", "insufficient_data")
-        or fifteen_structure == "downtrend"
+        five_structure in ("range", "insufficient_data")
+        or fifteen_structure in ("range", "insufficient_data")
+        or (five_structure == "downtrend" and not controlled_correction)
+        or (fifteen_structure == "downtrend" and not controlled_correction)
         or rsi is None or rsi < 38 or rsi > 75
         or bool(atr and ema20 and close and (close - ema20) / atr > 2.5)
     )
     momentum_hard_block = (
-        five_structure == "downtrend"
-        or fifteen_structure == "downtrend"
+        not higher_trend_confirmed
+        or (five_structure == "downtrend" and not controlled_correction)
+        or (fifteen_structure == "downtrend" and not controlled_correction)
         or rsi is None or rsi < 30 or rsi > 95
         or bool(atr and ema20 and close and (close - ema20) / atr > 5.0)
     )
@@ -257,11 +274,9 @@ def evaluate_early_setup(five, fifteen, hourly=None, four_hour=None, live_price=
         watch["reasons"].append("داده کافی برای تأیید ۱ و ۴ ساعت وجود ندارد")
         return watch
 
-    if five_structure != "uptrend" or fifteen_structure != "uptrend":
-        watch["reasons"].append("ساختار هر دو تایم‌فریم کوتاه‌مدت هنوز صعودیِ کامل نیست")
+    if five_structure != "uptrend" or fifteen_structure not in ("uptrend", "mixed"):
+        watch["reasons"].append("روند ۵ دقیقه باید صعودی و ساختار ۱۵ دقیقه حداقل خنثی شود؛ اصلاح هنوز تمام نشده")
         return watch
-    hourly_structure = hourly.get("market_structure", {}).get("status")
-    four_hour_structure = four_hour.get("market_structure", {}).get("status")
 
     # Notify on an active rising trend before the stricter BUY confirmation.
     if wave_momentum:
