@@ -1,7 +1,9 @@
 {
-  "request_id": "validate-paper-dispatch-2026-12-13",
+  "request_id": "inspect-worker-cron-deployment-2026-12-13",
   "operations": [
+    "worker_settings",
+    "worker_deployments",
     "worker_schedules",
-    "dispatch_paper_cycle_test"
+    "list_workers"
   ]
 }
