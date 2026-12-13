@@ -52,6 +52,8 @@ class AnalysisServiceTests(unittest.TestCase):
         )
         self.assertEqual(result["status"],"ok")
         self.assertEqual(set(result["timeframes"]),{"5m","15m","1h","4h"})
+        self.assertEqual(len(result["timeframes"]["4h"]["recent_candles"]), 60)
+        self.assertEqual(len(result["timeframes"]["5m"]["recent_candles"]), 20)
         self.assertIn("24h",result["long_wave"]["windows"])
         self.assertFalse(result["order_authorized"])
 
