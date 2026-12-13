@@ -179,6 +179,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         start_notice, token=bale_token, chat_id=bale_chat_id
     )
 
+    scan_started_at = time.monotonic()
     scan = run_scan_cycle(
         client,
         last_scanned_symbol=state.get("last_scanned_symbol"),
@@ -190,6 +191,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         **({"analysis_fn": analysis_fn} if analysis_fn is not None else {}),
         **({"wave_classifier": wave_classifier} if wave_classifier is not None else {}),
     )
+    scan_elapsed_seconds = round(time.monotonic() - scan_started_at, 2)
     execution = execute_paper_cycle(
         broker, scan, timestamp=timestamp,
         config=paper_config or PaperExecutionConfig(),
@@ -249,7 +251,12 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         f"بازارهای واجد شرایط: {scan['eligible_market_count']}\n"
         f"بازارهای بررسی‌شده: {scan['scanned_market_count']}\n"
         f"خطای دریافت/تحلیل بازار: {scan['failed_market_count']}\n"
-        f"هشدارهای شناسایی‌شده: {len(scan['alerts'])}\n"
+        + ("بازارهای ناموفق:\n" + "\n".join(
+            f"- {item.get('symbol', '?')}: {item.get('error_type', 'Error')} — {item.get('message', '')[:120]}"
+            for item in scan.get("failures", [])[:8]
+        ) + "\n" if scan.get("failures") else "")
+        + f"زمان اسکن: {scan_elapsed_seconds} ثانیه\n"
+        + f"هشدارهای شناسایی‌شده: {len(scan['alerts'])}\n"
         f"سفارش‌های مجازی اجراشده: {execution['paper_orders_executed']}\n"
         f"موقعیت‌های باز: {len(broker.positions)} از {broker.max_positions}\n"
         + ("موقعیت‌ها:\n" + "\n".join(open_lines) if open_lines else "موقعیت بازی وجود ندارد.")
@@ -259,6 +266,14 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         completed_notice, token=bale_token, chat_id=bale_chat_id
     )
 
+    ordinary_stages = {}
+    explosive_stages = {}
+    for row in scan.get("results", []):
+        ordinary_stage = str((row.get("ordinary_opportunity") or {}).get("stage", "missing"))
+        explosive_stage = str((row.get("explosive_opportunity") or {}).get("stage", "missing"))
+        ordinary_stages[ordinary_stage] = ordinary_stages.get(ordinary_stage, 0) + 1
+        explosive_stages[explosive_stage] = explosive_stages.get(explosive_stage, 0) + 1
+
     summary = {
         "ok": True,
         "mode": "paper_analysis_only",
@@ -267,6 +282,11 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "selected_markets": scan["selected_market_count"],
         "scanned_markets": scan["scanned_market_count"],
         "failed_markets": scan["failed_market_count"],
+        "market_failures": scan.get("failures", []),
+        "scan_request_count": scan.get("request_count"),
+        "scan_elapsed_seconds": scan_elapsed_seconds,
+        "ordinary_entry_stages": ordinary_stages,
+        "explosive_stages": explosive_stages,
         "state_version": saved.get("version"),
         "alerts_generated": len(scan["alerts"]),
         "scan_start_notice_sent": bool(start_notice_result.get("sent")),
