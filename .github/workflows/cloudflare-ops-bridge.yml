@@ -332,13 +332,13 @@ jobs:
                           "queryId": "nobitex-virtual-trader-cron-errors-readonly",
                           "timeframe": {"from": int(start.timestamp() * 1000), "to": int(end.timestamp() * 1000)},
                           "limit": 200,
-                          "view": "invocations",
+                          "view": "events",
                           "parameters": {
                               "datasets": ["cloudflare-workers"],
                               "filterCombination": "and",
                               "filters": [
                                   {"key": "$metadata.service", "operation": "eq", "type": "string", "value": worker_name},
-                                  {"key": "$metadata.origin", "operation": "eq", "type": "string", "value": "scheduled"}
+                                  {"key": "$workers.eventType", "operation": "eq", "type": "string", "value": "scheduled"}
                               ]
                           }
                       }
