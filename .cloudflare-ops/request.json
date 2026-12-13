@@ -1,9 +1,8 @@
 {
-  "request_id": "diagnose-cron-exception-1330z-2026-12-13",
+  "request_id": "fetch-scheduled-worker-error-events-2026-12-13",
   "operations": [
-    "worker_schedules",
-    "worker_cron_status",
     "worker_scheduled_invocations",
-    "worker_observability_errors"
+    "worker_observability_errors",
+    "worker_cron_status"
   ]
 }
