@@ -1,9 +1,9 @@
 {
-  "request_id": "preflight-scheduled-analytics-2026-12-13",
+  "request_id": "diagnose-cron-exception-1330z-2026-12-13",
   "operations": [
     "worker_schedules",
-    "worker_deployments",
     "worker_cron_status",
-    "worker_scheduled_invocations"
+    "worker_scheduled_invocations",
+    "worker_observability_errors"
   ]
 }
