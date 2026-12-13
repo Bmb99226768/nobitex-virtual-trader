@@ -29,8 +29,6 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Execute allowlisted read-only Cloudflare operations
-        env:
-          GITHUB_STEP_SUMMARY: ${{ env.GITHUB_STEP_SUMMARY }}
         run: |
           python - <<'PY'
           import json
