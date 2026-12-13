@@ -350,6 +350,32 @@ jobs:
                       result = payload.get("result") or {}
                       invocations = result.get("invocations") or {}
                       reports.append({"operation": operation, "window_start": start.isoformat(), "window_end": end.isoformat(), "run": result.get("run"), "events": result.get("events") or {}})
+                  elif operation == "worker_observability_events":
+                      from datetime import datetime, timedelta, timezone
+                      end = datetime.now(timezone.utc)
+                      start = end - timedelta(hours=3)
+                      query = {
+                          "queryId": "nobitex-virtual-trader-cron-debug",
+                          "timeframe": {"from": int(start.timestamp() * 1000), "to": int(end.timestamp() * 1000)},
+                          "view": "events",
+                          "limit": 100,
+                          "parameters": {
+                              "datasets": ["workers"],
+                              "filterCombination": "and",
+                              "filters": [
+                                  {"key": "$workers.scriptName", "operation": "eq", "type": "string", "value": worker_name},
+                                  {"key": "$workers.eventType", "operation": "eq", "type": "string", "value": "scheduled"}
+                              ]
+                          }
+                      }
+                      req = urllib.request.Request(f"https://api.cloudflare.com/client/v4/accounts/{account_id}/workers/observability/telemetry/query", data=json.dumps(query).encode("utf-8"), method="POST", headers={"Authorization": "Bearer " + token, "Accept": "application/json", "Content-Type": "application/json", "User-Agent": "NobitexVirtualTrader-CloudflareOps/1.0"})
+                      with urllib.request.urlopen(req, timeout=30) as response:
+                          body = json.loads(response.read().decode("utf-8"))
+                      if not body.get("success", False):
+                          raise RuntimeError("; ".join(str(x.get("message", "")) for x in body.get("errors", [])) or "Observability query failed")
+                      result = body.get("result") or {}
+                      events = (result.get("events") or {}).get("events") or []
+                      reports.append({"operation": operation, "window_start": start.isoformat(), "window_end": end.isoformat(), "count": len(events), "events": events})
                   elif operation == "worker_cron_status":
                       state_token = os.environ.get("CLOUDFLARE_STATE_TOKEN", "").strip()
                       if not state_token:
