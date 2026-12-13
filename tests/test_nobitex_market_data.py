@@ -1,9 +1,11 @@
 import unittest
+from unittest.mock import patch
 from decimal import Decimal
 
 from market_data.nobitex_public import (
     MarketDataError,
     NobitexPublicMarketData,
+    _default_transport,
 )
 
 
@@ -23,7 +25,35 @@ class FakeTransport:
         raise AssertionError(f"Unexpected URL: {url}")
 
 
+class _FakeResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return self.payload
+
+
 class NobitexMarketDataTests(unittest.TestCase):
+    @patch("urllib.request.urlopen")
+    def test_default_transport_retries_transient_timeout_once(self, urlopen):
+        urlopen.side_effect = [
+            TimeoutError("temporary timeout"),
+            _FakeResponse(b'{"status":"ok"}'),
+        ]
+        payload = _default_transport("https://example.test/market/stats", {}, 20.0)
+        self.assertEqual(payload, {"status": "ok"})
+        self.assertEqual(urlopen.call_count, 2)
+        self.assertEqual(
+            [call.kwargs["timeout"] for call in urlopen.call_args_list],
+            [20.0, 20.0],
+        )
+
     def client(self, responses):
         return NobitexPublicMarketData(
             transport=FakeTransport(responses),
