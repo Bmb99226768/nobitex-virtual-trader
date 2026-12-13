@@ -1,0 +1,47 @@
+name: Full Market Entry Quality Experiment
+
+on:
+  push:
+    branches:
+      - experiment/entry-quality-v2
+    paths:
+      - runtime/full_market_entry_experiment.py
+      - .github/workflows/full-market-entry-experiment.yml
+  workflow_dispatch:
+    inputs:
+      batch_size:
+        description: "Maximum eligible IRT markets (200 covers the full current universe)"
+        required: true
+        default: "200"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-virtual-trader-cycle
+  cancel-in-progress: false
+
+jobs:
+  full-market-experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SCAN_BATCH_SIZE: ${{ inputs.batch_size || '200' }}
+      NOBITEX_REQUEST_DELAY_SECONDS: "0.75"
+    steps:
+      - name: Checkout experimental branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run full-universe read-only experiment
+        run: python -m runtime.full_market_entry_experiment
+      - name: Upload complete per-market report
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-market-entry-experiment
+          path: full_market_entry_experiment.json
+          if-no-files-found: error
+          retention-days: 14
