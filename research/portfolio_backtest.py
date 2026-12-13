@@ -103,6 +103,7 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
 
     cash, positions, pending, pending_sells = cfg.initial_cash, {}, {}, set()
     trades, events, curve = [], [], []
+    diagnostic_candidates = []
     fees_total, decisions, max_open = 0.0, 0, 0
     rejected = defaultdict(int)
     signal_diagnostics = {
@@ -338,6 +339,7 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
             "signal_evaluation_errors": dict(signal_diagnostics["signal_evaluation_errors"]),
         },
         "trades":trades,"events":events,"equity_curve":curve,
+        "diagnostic_candidates": diagnostic_candidates,
         "assumptions":{
             "fee_rate_each_side":cfg.fee_rate,"slippage_bps_each_side":cfg.slippage_bps,
             "risk_percent_per_trade_of_initial_capital":cfg.risk_percent_per_trade,
