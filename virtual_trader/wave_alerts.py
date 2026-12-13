@@ -16,6 +16,35 @@ def _number(value):
         return None
 
 
+def _passes_quality_gate(analysis, *, r4, r6, fast):
+    """Fail closed unless a meaningful multi-hour uptrend is confirmed.
+
+    Short-lived green candles cannot create a trend alert on their own.
+    Thresholds are deliberately conservative and are research parameters,
+    not a promise that a 4-5% trade profit will occur.
+    """
+    frames = analysis.get("timeframes") or {}
+    hourly = frames.get("1h") or {}
+    four_hour = frames.get("4h") or {}
+    hourly_structure = (hourly.get("market_structure") or {}).get("status")
+    four_hour_structure = (four_hour.get("market_structure") or {}).get("status")
+
+    # Missing higher-timeframe evidence is not interpreted as bullish.
+    if hourly.get("status") != "ok" or four_hour.get("status") != "ok":
+        return False, ["داده کافی تایم‌فریم ۱ و ۴ ساعت موجود نیست"]
+    if hourly_structure != "uptrend" or four_hour_structure != "uptrend":
+        return False, ["ساختار ۱ و ۴ ساعت هم‌زمان صعودی نیست"]
+    if r4 is None or r6 is None:
+        return False, ["بازده پیوسته ۴ و ۶ ساعت برای ارزیابی موجود نیست"]
+    if r6 <= -1.5:
+        return False, ["افت خالص ۶ ساعت اخیر نشان‌دهنده ریسک بالای برگشت است"]
+    if r4 <= 0 or not (r4 >= 3.5 or r6 >= 5.0):
+        return False, ["قدرت حرکت چندساعته به حداقل لازم نرسیده است"]
+    if fast.get("volume_demand_confirmed") is not True:
+        return False, ["افزایش حجم همراه با فشار خرید تأیید نشده است"]
+    return True, []
+
+
 def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
                         start_cooldown_seconds=21600,
                         update_cooldown_seconds=10800):
@@ -58,6 +87,9 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         or (r6 is not None and r6 >= 16.0)
     )
     momentum = fast_impulse or extended_impulse
+    quality_ok, quality_rejections = _passes_quality_gate(
+        analysis, r4=r4, r6=r6, fast=fast
+    )
     score = sum(1 for v in (h1, h2, h3, d1, d2, d3, d4) if v is not None and v > 0)
     score += sum(1 for v in fast_windows.values() if _number(v) is not None and v > 0)
     score += len(fast.get("corroboration") or [])
@@ -70,7 +102,15 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
     last_score = int(prior.get("last_score") or 0)
     alert = None
 
-    if not prior_active and momentum:
+    if not prior_active and momentum and not quality_ok:
+        # Keep collecting observations, but do not notify on short-term noise.
+        # The rejection details are persisted for later diagnostics.
+        state = {**prior, "active": False,
+                 "last_quality_rejections": quality_rejections,
+                 "last_evaluated_at": now}
+        return {"state": state, "alert": None}
+
+    if not prior_active and momentum and quality_ok:
         # A move already extended by a large amount must not be labelled "early".
         late_stage = bool(
             extended_impulse
