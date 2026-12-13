@@ -88,6 +88,7 @@ jobs:
               "d1_ledger_details",
               "dispatch_paper_cycle_test",
               "worker_cron_status",
+              "worker_scheduled_invocations",
               "deploy_worker",
           }
           operations = request.get("operations")
@@ -305,6 +306,23 @@ jobs:
                           body = json.loads(response.read().decode("utf-8"))
                           reports.append({"operation": operation, "http_status": response.status, "result": body})
 
+                  elif operation == "worker_scheduled_invocations":
+                      from datetime import datetime, timedelta, timezone
+                      end = datetime.now(timezone.utc)
+                      start = end - timedelta(hours=2)
+                      graphql = {
+                          "query": "query ScheduledWorkerInvocations($accountTag: string, $start: string, $end: string, $script: string) { viewer { accounts(filter: {accountTag: $accountTag}) { workersInvocationsScheduled(limit: 100, filter: {scriptName: $script, datetime_geq: $start, datetime_leq: $end}, orderBy: [datetime_DESC]) { datetime scheduledDatetime cron status scriptName environmentName cpuTimeUs } } } }",
+                          "variables": {"accountTag": account_id, "start": start.isoformat().replace("+00:00", "Z"), "end": end.isoformat().replace("+00:00", "Z"), "script": worker_name},
+                      }
+                      req = urllib.request.Request("https://api.cloudflare.com/client/v4/graphql", data=json.dumps(graphql).encode("utf-8"), method="POST", headers={"Authorization": "Bearer " + token, "Accept": "application/json", "Content-Type": "application/json", "User-Agent": "NobitexVirtualTrader-CloudflareOps/1.0"})
+                      with urllib.request.urlopen(req, timeout=30) as response:
+                          body = json.loads(response.read().decode("utf-8"))
+                      if body.get("errors"):
+                          messages = [str(x.get("message", "")) for x in body["errors"]]
+                          raise RuntimeError("; ".join(x for x in messages if x) or "GraphQL query failed")
+                      accounts = ((body.get("data") or {}).get("viewer") or {}).get("accounts") or []
+                      rows = accounts[0].get("workersInvocationsScheduled") if accounts else []
+                      reports.append({"operation": operation, "window_start": start.isoformat(), "window_end": end.isoformat(), "count": len(rows or []), "invocations": rows or []})
                   elif operation == "worker_cron_status":
                       state_token = os.environ.get("CLOUDFLARE_STATE_TOKEN", "").strip()
                       if not state_token:
