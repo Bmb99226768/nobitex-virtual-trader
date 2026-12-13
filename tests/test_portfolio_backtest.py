@@ -12,7 +12,7 @@ def bundle(prices):
 
 def factory(symbol,bundle_data):
     def signal(_symbol,history,current):
-        if len(history)==30:
+        if len(history)==29:
             return {"action":"buy","opportunity_score":90,"risk_context":{
                 "atr_5m":10,"recent_candles_5m":[{"low":95} for _ in range(20)]}}
         return {"action":"hold"}
@@ -33,7 +33,7 @@ class PortfolioTests(unittest.TestCase):
         result=replay_portfolio({"AAAIRT":bundle([10000]*40)},signal_fn_factory=factory)
         self.assertEqual(result["trade_count"],1, msg=str({k:result[k] for k in ("rejected_entries","events","decisions_evaluated","markets_replayed")}))
         trade=result["trades"][0]
-        self.assertEqual(trade["entry_time"],31*300)
+        self.assertEqual(trade["entry_time"],30*300)
         self.assertGreater(trade["entry_price_toman"],10000)
         self.assertGreater(trade["entry_fee_toman"],0)
         self.assertGreater(trade["exit_fee_toman"],0)
@@ -64,22 +64,23 @@ class PortfolioTests(unittest.TestCase):
         )
         diagnostics = result["signal_diagnostics"]
         self.assertEqual(result["trade_count"], 0)
-        self.assertEqual(diagnostics["evaluated_signals"], 40)
+        self.assertEqual(diagnostics["evaluated_signals"], 13)
         self.assertEqual(diagnostics["buy_signals"], 0)
-        self.assertEqual(diagnostics["actions"], {"hold": 40})
-        self.assertEqual(diagnostics["opportunity_stages"], {"watch": 40})
+        self.assertEqual(diagnostics["actions"], {"hold": 13})
+        self.assertEqual(diagnostics["opportunity_stages"], {"watch": 13})
         self.assertEqual(
             diagnostics["timeframe_statuses"]["15m"],
-            {"insufficient_data": 40},
+            {"insufficient_data": 13},
         )
         self.assertEqual(
             diagnostics["opportunity_reasons"],
-            {"تحلیل چندتایم‌فریمی کامل نیست": 40},
+            {"تحلیل چندتایم‌فریمی کامل نیست": 13},
         )
 
     def test_invalid_risk_limits_rejected(self):
         with self.assertRaises(ValueError): PortfolioConfig(max_positions=4)
         with self.assertRaises(ValueError): PortfolioConfig(risk_percent_per_trade=2.1)
+        with self.assertRaises(ValueError): PortfolioConfig(scan_interval_seconds=450)
 
 
 if __name__=="__main__": unittest.main()
