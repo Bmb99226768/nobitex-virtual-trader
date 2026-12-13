@@ -44,13 +44,9 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         return {"state": prior, "alert": None}
 
     fast_impulse = bool(fast.get("early_impulse"))
-    # Backward compatibility for old analysis payloads, but new snapshots use
-    # sub-hour price/volume evidence as the primary early-warning path.
-    legacy_impulse = (
-        (h1 is not None and h1 >= 2.5)
-        or (h2 is not None and h2 >= 3.5)
-        or (h3 is not None and h3 >= 4.5)
-    )
+    # Hourly percentage alone is not sufficient for an early-wave alert.
+    # The fast engine must confirm cumulative price movement, continuation,
+    # and expanding positive-demand volume from closed candles.
     explosive = analysis.get("explosive_momentum") or {}
     explosive_returns = explosive.get("returns") or {}
     r4 = _number(explosive_returns.get("240m"))
@@ -61,7 +57,7 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         or (r5 is not None and r5 >= 12.0)
         or (r6 is not None and r6 >= 16.0)
     )
-    momentum = fast_impulse or legacy_impulse or extended_impulse
+    momentum = fast_impulse or extended_impulse
     score = sum(1 for v in (h1, h2, h3, d1, d2, d3, d4) if v is not None and v > 0)
     score += sum(1 for v in fast_windows.values() if _number(v) is not None and v > 0)
     score += len(fast.get("corroboration") or [])
@@ -76,8 +72,9 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
 
     if not prior_active and momentum:
         # A move already extended by a large amount must not be labelled "early".
-        late_stage = (
-            (h2 is not None and h2 >= 12.0)
+        late_stage = bool(
+            extended_impulse
+            or (h2 is not None and h2 >= 12.0)
             or (h1 is not None and h1 >= 10.0)
             or (r4 is not None and r4 >= 12.0)
             or (r5 is not None and r5 >= 18.0)
