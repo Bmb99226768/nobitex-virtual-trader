@@ -76,6 +76,22 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertEqual(report["actions"][0]["action"], "entry_blocked")
         self.assertLess(report["actions"][0]["reward_room"]["net_room_percent"], 4.0)
 
+    def test_confirmed_four_hour_breakout_has_no_overhead_resistance_block(self):
+        analysis = market_row()["analysis"]
+        candles = analysis["timeframes"]["4h"]["recent_candles"]
+        for candle in candles[:-1]:
+            candle["high"] = 11900
+            candle["close"] = 11880
+        candles[-1]["high"] = 12060
+        candles[-1]["close"] = 12040
+        result = assess_reward_room(
+            analysis, 12010, 11810,
+            fee_rate=0.001, entry_slippage_rate=0.001,
+            exit_slippage_rate=0.001,
+        )
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["resistance_source"], "confirmed_4h_breakout")
+
     def test_missing_four_hour_resistance_history_fails_closed(self):
         broker = PaperBroker()
         row = market_row()
