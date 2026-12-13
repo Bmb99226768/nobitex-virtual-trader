@@ -5,17 +5,24 @@ from virtual_trader.wave_alerts import classify_wave_alert
 
 
 def analysis(*, h1=0.0, h2=0.0, h3=0.0, d1=0.0, d2=0.0,
-             price=100.0, stage="forming", fast=None):
+             price=100.0, stage="forming", fast=None,
+             r4=4.5, r6=5.5, hourly_structure="uptrend",
+             four_hour_structure="uptrend"):
     return {
         "short_wave": {
             "changes": {"1h": h1, "2h": h2, "3h": h3},
-            "fast_momentum": fast or {},
+            "fast_momentum": {"volume_demand_confirmed": True, **(fast or {})},
         },
         "long_wave": {"windows": {
             "24h": {"available": True, "change_percent": d1},
             "48h": {"available": True, "change_percent": d2},
         }},
-        "timeframes": {"5m": {"close": price}},
+        "timeframes": {
+            "5m": {"close": price},
+            "1h": {"status": "ok", "market_structure": {"status": hourly_structure}},
+            "4h": {"status": "ok", "market_structure": {"status": four_hour_structure}},
+        },
+        "explosive_momentum": {"returns": {"240m": r4, "360m": r6}},
         "setup": {"stage": stage},
     }
 
@@ -124,6 +131,43 @@ class WaveAlertTests(unittest.TestCase):
             stronger["state"], now=15000,
         )
         self.assertEqual(entry["alert"]["type"], "entry_candidate")
+
+
+    def test_short_impulse_is_suppressed_when_four_and_six_hour_context_is_weak(self):
+        fast = {
+            "early_impulse": True,
+            "windows": {"5m": 0.6, "10m": 0.8, "15m": 1.2, "30m": 1.4},
+            "rvol5m": 1.8,
+            "corroboration": ["افزایش حجم"],
+        }
+        cases = (
+            analysis(fast=fast, r4=-1.57, r6=-0.24),
+            analysis(fast=fast, r4=7.80, r6=-12.83),
+            analysis(fast=fast, r4=0.14, r6=1.09),
+            analysis(fast=fast, r4=0.09, r6=1.44),
+            analysis(fast=fast, r4=0.00, r6=2.10),
+            analysis(fast=fast, r4=2.06, r6=2.21),
+        )
+        for snapshot in cases:
+            result = classify_wave_alert("TESTIRT", snapshot, now=1000)
+            self.assertIsNone(result["alert"])
+            self.assertFalse(result["state"].get("active", False))
+
+    def test_short_impulse_is_suppressed_without_both_higher_timeframe_uptrends(self):
+        fast = {"early_impulse": True, "windows": {"15m": 2.2},
+                "rvol5m": 1.8, "corroboration": ["افزایش حجم"]}
+        snapshot = analysis(fast=fast, hourly_structure="uptrend",
+                            four_hour_structure="mixed")
+        result = classify_wave_alert("TESTIRT", snapshot, now=1000)
+        self.assertIsNone(result["alert"])
+
+    def test_short_impulse_is_suppressed_without_buying_volume_confirmation(self):
+        fast = {"early_impulse": True, "windows": {"15m": 2.2},
+                "rvol5m": 1.8, "corroboration": ["حجم بالا"],
+                "volume_demand_confirmed": False}
+        snapshot = analysis(fast=fast)
+        result = classify_wave_alert("TESTIRT", snapshot, now=1000)
+        self.assertIsNone(result["alert"])
 
     def test_only_irt_symbols_are_allowed(self):
         with self.assertRaises(ValueError):
