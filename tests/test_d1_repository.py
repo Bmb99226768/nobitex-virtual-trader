@@ -40,7 +40,7 @@ class FakeD1:
         self.connection = sqlite3.connect(":memory:")
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
-        for migration in ("0001_init.sql", "0002_paper_broker_persistence.sql", "0003_scan_cursor.sql", "0004_position_recovery_metadata.sql"):
+        for migration in ("0001_init.sql", "0002_paper_broker_persistence.sql", "0003_scan_cursor.sql", "0004_historical_candles.sql", "0005_position_recovery_metadata.sql"):
             sql = (ROOT / "migrations" / migration).read_text(encoding="utf-8")
             self.connection.executescript(sql)
 
