@@ -86,6 +86,7 @@ jobs:
               "d1_migrations",
               "d1_row_counts",
               "d1_ledger_details",
+              "d1_cron_audit",
               "dispatch_paper_cycle_test",
               "worker_cron_status",
               "worker_scheduled_invocations",
@@ -268,6 +269,8 @@ jobs:
                           "applied_migrations": [r.get("name") for r in rows],
                       })
 
+                  elif operation == "d1_cron_audit":
+                      reports.append({"operation": operation, "events": d1_query("SELECT id, event_type, payload_json, created_at FROM runtime_events ORDER BY id DESC LIMIT 30")})
                   elif operation == "d1_ledger_details":
                       reports.append({
                           "operation": operation,
