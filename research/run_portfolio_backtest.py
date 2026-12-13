@@ -31,6 +31,12 @@ def main():
     if args.max_5m_candles < 60:
         parser.error("--max-5m-candles must be at least 60")
     source=json.loads(args.input.read_text(encoding="utf-8"))
+    metadata=source.get("metadata") or {}
+    if metadata.get("market_selection_mode") != "all_eligible_markets":
+        parser.error(
+            "Input history must cover all eligible Nobitex IRT markets; "
+            "refusing to report a limited behavioral sample as a full-universe backtest"
+        )
     markets=source.get("markets") or {}
     for bundle in markets.values():
         frames=bundle.get("timeframes") or {}
