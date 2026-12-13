@@ -1,12 +1,6 @@
 {
-  "request_id": "verify-diagnostic-deployment-2026-12-13",
+  "request_id": "inspect-cron-exception-logs-2026-12-13",
   "operations": [
-    "worker_settings",
-    "worker_deployments",
-    "worker_schedules",
-    "worker_cron_status",
-    "worker_scheduled_invocations",
-    "d1_cron_audit",
-    "worker_observability_errors"
+    "worker_observability_events"
   ]
 }
