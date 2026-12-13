@@ -25,7 +25,7 @@ def candles_with_impulse(count=30):
     price = 100.0
     for index in range(count):
         # Quiet baseline, then a short, volume-supported upward impulse.
-        change = 0.001 if index < count - 3 else 0.006
+        change = 0.001 if index < count - 3 else 0.009
         open_price = price
         price *= 1 + change
         rows.append({
@@ -75,21 +75,33 @@ class WaveAlertTests(unittest.TestCase):
         self.assertIn("6h +27.00٪", result["alert"]["message"])
         self.assertIn("تأیید خرید نیست", result["alert"]["message"])
 
-    def test_first_wave_alert_is_early_and_not_buy_confirmation(self):
+    def test_hourly_gain_alone_does_not_trigger_early_wave(self):
         result = classify_wave_alert("PONSIRT", analysis(h1=2.6), now=1000)
+        self.assertIsNone(result["alert"])
+
+    def test_confirmed_fast_wave_alert_is_early_and_not_buy_confirmation(self):
+        fast = {
+            "early_impulse": True,
+            "windows": {"5m": 0.5, "10m": 1.1, "15m": 2.2, "30m": 2.8, "60m": 3.5},
+            "rvol5m": 1.8,
+            "corroboration": ["افزایش پیوسته حجم"],
+        }
+        result = classify_wave_alert("PONSIRT", analysis(price=100, fast=fast), now=1000)
         self.assertEqual(result["alert"]["type"], "wave_start")
         self.assertIn("تأیید خرید نیست", result["alert"]["message"])
         self.assertEqual(result["state"]["start_price"], 100.0)
 
     def test_repeated_start_is_suppressed(self):
-        first = classify_wave_alert("PONSIRT", analysis(h1=2.6), now=1000)
-        second = classify_wave_alert("PONSIRT", analysis(h1=2.7),
+        fast = {"early_impulse": True, "windows": {"15m": 2.2}, "corroboration": ["حجم"]}
+        first = classify_wave_alert("PONSIRT", analysis(fast=fast), now=1000)
+        second = classify_wave_alert("PONSIRT", analysis(fast=fast),
                                      first["state"], now=1100)
         self.assertIsNone(second["alert"])
         self.assertEqual(second["state"]["start_time"], 1000)
 
     def test_correction_keeps_wave_reference_until_invalidation(self):
-        first = classify_wave_alert("PONSIRT", analysis(h1=2.6), now=1000)
+        fast = {"early_impulse": True, "windows": {"15m": 2.2}, "corroboration": ["حجم"]}
+        first = classify_wave_alert("PONSIRT", analysis(fast=fast), now=1000)
         correction = classify_wave_alert("PONSIRT", analysis(h1=-1.0, price=98),
                                          first["state"], now=2000)
         self.assertTrue(correction["state"]["active"])
@@ -99,7 +111,8 @@ class WaveAlertTests(unittest.TestCase):
         self.assertEqual(invalid["alert"]["type"], "wave_invalidated")
 
     def test_strengthening_has_cooldown_and_separate_entry_event(self):
-        first = classify_wave_alert("PONSIRT", analysis(h1=2.6), now=1000)
+        fast = {"early_impulse": True, "windows": {"15m": 2.2}, "corroboration": ["حجم"]}
+        first = classify_wave_alert("PONSIRT", analysis(fast=fast), now=1000)
         stronger = classify_wave_alert(
             "PONSIRT", analysis(h1=3.0, h2=3.6, h3=4.6, d1=3.0, d2=4.0),
             first["state"], now=14000,
