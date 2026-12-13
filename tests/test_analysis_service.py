@@ -35,13 +35,21 @@ class AnalysisServiceTests(unittest.TestCase):
             x["close"], x["volume"], True
         ) for x in rows]
         typed[-1].is_closed = False
+        four_hour_rows = make_candles(80, 14400)
+        typed_four_hour = [MarketCandle(
+            int(x["time"]), x["open"], x["high"], x["low"],
+            x["close"], x["volume"], True
+        ) for x in four_hour_rows]
+        typed_four_hour[-1].is_closed = False
         result = analyze_market_snapshot(
             candles_5m=typed,
             candles_1h=make_candles(120,3600),
-            candles_4h=make_candles(80,14400),
+            candles_4h=typed_four_hour,
         )
         self.assertEqual(result["status"], "ok")
         self.assertLess(result["timeframes"]["5m"]["candle_time"], rows[-1]["time"])
+        self.assertLess(result["timeframes"]["4h"]["candle_time"], four_hour_rows[-1]["time"])
+        self.assertEqual(len(result["timeframes"]["4h"]["recent_candles"]), 60)
 
     def test_snapshot_runs_all_timeframes_and_never_authorizes_order(self):
         result=analyze_market_snapshot(
