@@ -84,6 +84,7 @@ jobs:
               "d1_schema",
               "d1_migrations",
               "d1_row_counts",
+              "d1_ledger_details",
               "deploy_worker",
           }
           operations = request.get("operations")
@@ -260,6 +261,26 @@ jobs:
                       reports.append({
                           "operation": operation,
                           "applied_migrations": [r.get("name") for r in rows],
+                      })
+
+                  elif operation == "d1_ledger_details":
+                      reports.append({
+                          "operation": operation,
+                          "portfolio": d1_query(
+                              "SELECT initial_cash_toman, cash_toman, max_open_positions, version, updated_at, broker_sequence FROM portfolio WHERE id=1"
+                          ),
+                          "orders": d1_query(
+                              "SELECT id, symbol, side, requested_quantity, filled_quantity, average_fill_price_toman, fees_toman, status, created_at, updated_at FROM orders ORDER BY created_at, id"
+                          ),
+                          "fills": d1_query(
+                              "SELECT order_id, symbol, side, quantity, price_toman, notional_toman, fee_toman, timestamp FROM fills ORDER BY id"
+                          ),
+                          "closed_trades": d1_query(
+                              "SELECT symbol, quantity, gross_proceeds_toman, net_proceeds_toman, allocated_entry_cost_toman, realized_pnl_toman, exit_fees_toman, partial_exit_count, opened_at, closed_at FROM closed_trades ORDER BY id"
+                          ),
+                          "positions": d1_query(
+                              "SELECT symbol, quantity, average_entry_price_toman, total_entry_cost_toman, stop_price_toman, opened_at, updated_at FROM positions ORDER BY symbol"
+                          ),
                       })
 
                   elif operation == "deploy_worker":
