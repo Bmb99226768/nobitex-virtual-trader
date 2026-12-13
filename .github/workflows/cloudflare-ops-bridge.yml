@@ -89,6 +89,7 @@ jobs:
               "dispatch_paper_cycle_test",
               "worker_cron_status",
               "worker_scheduled_invocations",
+              "worker_observability_errors",
               "deploy_worker",
           }
           operations = request.get("operations")
@@ -323,6 +324,28 @@ jobs:
                       accounts = ((body.get("data") or {}).get("viewer") or {}).get("accounts") or []
                       rows = accounts[0].get("workersInvocationsScheduled") if accounts else []
                       reports.append({"operation": operation, "window_start": start.isoformat(), "window_end": end.isoformat(), "count": len(rows or []), "invocations": rows or []})
+                  elif operation == "worker_observability_errors":
+                      from datetime import datetime, timedelta, timezone
+                      end = datetime.now(timezone.utc)
+                      start = end - timedelta(hours=2)
+                      query = {
+                          "queryId": "nobitex-virtual-trader-cron-errors-readonly",
+                          "timeframe": {"from": int(start.timestamp() * 1000), "to": int(end.timestamp() * 1000)},
+                          "limit": 200,
+                          "view": "invocations",
+                          "parameters": {
+                              "datasets": ["cloudflare-workers"],
+                              "filterCombination": "and",
+                              "filters": [
+                                  {"key": "$metadata.service", "operation": "eq", "type": "string", "value": worker_name},
+                                  {"key": "$metadata.origin", "operation": "eq", "type": "string", "value": "scheduled"}
+                              ]
+                          }
+                      }
+                      payload = api("POST", f"/accounts/{account_id}/workers/observability/telemetry/query", query)
+                      result = payload.get("result") or {}
+                      invocations = result.get("invocations") or {}
+                      reports.append({"operation": operation, "window_start": start.isoformat(), "window_end": end.isoformat(), "run": result.get("run"), "invocations": invocations})
                   elif operation == "worker_cron_status":
                       state_token = os.environ.get("CLOUDFLARE_STATE_TOKEN", "").strip()
                       if not state_token:
