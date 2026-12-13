@@ -1,5 +1,5 @@
 {
-  "request_id": "enable-paper-cron-15m-2026-12-13",
+  "request_id": "verify-post-deploy-cron-2026-12-13",
   "operations": [
     "verify_token",
     "list_workers",
@@ -9,7 +9,6 @@
     "list_d1_databases",
     "d1_schema",
     "d1_migrations",
-    "d1_row_counts",
-    "deploy_worker"
+    "d1_row_counts"
   ]
 }
