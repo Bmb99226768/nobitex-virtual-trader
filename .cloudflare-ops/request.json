@@ -1,7 +1,10 @@
 {
-  "request_id": "deploy-cron-argument-mapping-diagnostic-2026-12-13",
+  "request_id": "inspect-cron-argument-bindings-1415z-2026-12-13",
   "operations": [
-    "deploy_worker",
-    "worker_schedules"
+    "worker_observability_errors",
+    "worker_scheduled_invocations",
+    "worker_cron_status",
+    "d1_cron_audit",
+    "worker_deployments"
   ]
 }
