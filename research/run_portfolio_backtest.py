@@ -43,7 +43,8 @@ def main():
         "win_rate_percent":round(r["win_rate_percent"],2),
         "profit_factor":r["profit_factor"],
         "max_positions":r["max_simultaneous_positions"],
-        "rejected_entries":r["rejected_entries"]} for r in reports],
+        "rejected_entries":r["rejected_entries"],
+        "signal_diagnostics":r["signal_diagnostics"]} for r in reports],
         "real_orders_submitted":0},ensure_ascii=False,indent=2))
 
 if __name__=="__main__": main()
