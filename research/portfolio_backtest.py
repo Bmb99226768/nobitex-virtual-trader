@@ -23,6 +23,7 @@ class PortfolioConfig:
     trailing_activation_atr: float = 2.0
     trailing_atr_multiple: float = 2.0
     structure_buffer_atr: float = 0.25
+    scan_interval_seconds: int = 900
 
     def __post_init__(self):
         if not math.isfinite(self.initial_cash) or self.initial_cash <= 0:
@@ -39,6 +40,13 @@ class PortfolioConfig:
             raise ValueError("Invalid fee or slippage")
         if not 0 < self.min_price_toman < self.max_price_toman:
             raise ValueError("Invalid price bounds")
+        if (
+            not isinstance(self.scan_interval_seconds, int)
+            or isinstance(self.scan_interval_seconds, bool)
+            or self.scan_interval_seconds < 300
+            or self.scan_interval_seconds % 300 != 0
+        ):
+            raise ValueError("scan_interval_seconds must be a positive multiple of 300 seconds")
 
 
 def _bars(rows):
@@ -249,16 +257,18 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
                 candidate = max(p["high"]-cfg.trailing_atr_multiple*p["atr"],
                                 p["swing"]-cfg.structure_buffer_atr*p["atr"])
                 p["stop"] = max(p["stop"], min(candidate, bar["close"]*0.999999))
-            try:
-                decision = callbacks[symbol](symbol, data[symbol][:i+1], bar)
-                if decision.get("action") == "sell":
-                    pending_sells.add(symbol)
-                new_ctx = _risk_context(decision)
-                if new_ctx:
-                    p["atr"], _, p["swing"] = new_ctx
-            except Exception as exc:
-                rejected["position_signal_error"] += 1
-                signal_diagnostics["signal_evaluation_errors"][type(exc).__name__] += 1
+            decision_close_time = int(ts) + 300
+            if decision_close_time % cfg.scan_interval_seconds == 0:
+                try:
+                    decision = callbacks[symbol](symbol, data[symbol][:i+1], bar)
+                    if isinstance(decision, Mapping) and decision.get("action") == "sell":
+                        pending_sells.add(symbol)
+                    new_ctx = _risk_context(decision) if isinstance(decision, Mapping) else None
+                    if new_ctx:
+                        p["atr"], _, p["swing"] = new_ctx
+                except Exception as exc:
+                    rejected["position_signal_error"] += 1
+                    signal_diagnostics["signal_evaluation_errors"][type(exc).__name__] += 1
 
         for symbol,(_,bar) in current.items():
             last_prices[symbol] = bar["close"]
@@ -266,7 +276,11 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
         curve.append({"time":int(ts),"cash_toman":cash,"position_value_toman":position_value,
                       "equity_toman":cash+position_value,"open_positions":len(positions)})
 
-        # Signals form at close; a pending entry is eligible only at a later timestamp.
+        # Signals form at the configured scan boundary; a pending entry is
+        # eligible at the next available 5m open after that close.
+        decision_close_time = int(ts) + 300
+        if decision_close_time % cfg.scan_interval_seconds != 0:
+            continue
         for symbol,(i,bar) in current.items():
             if symbol in positions or symbol in pending or symbol in pending_sells:
                 continue
@@ -329,6 +343,7 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
             "risk_percent_per_trade_of_initial_capital":cfg.risk_percent_per_trade,
             "max_total_nominal_risk_percent":cfg.max_positions*cfg.risk_percent_per_trade,
             "max_positions":cfg.max_positions,"max_position_value_fraction":cfg.max_position_fraction,
+            "signal_scan_interval_seconds":cfg.scan_interval_seconds,
             "signal_at_closed_5m_bar_fill_next_open":True,"stop_updates_apply_from_next_bar":True,
             "order_book_depth_available":False,"real_orders_submitted":0,
         },
