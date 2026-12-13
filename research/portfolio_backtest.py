@@ -156,7 +156,7 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
                 continue
             atr, support, swing = ctx
             try:
-                stop = initial_stop(entry_price=entry, support_price=support, atr=atr,
+                stop = initial_stop(entry_price=raw_entry, support_price=support, atr=atr,
                     atr_multiple=cfg.initial_stop_atr_multiple,
                     support_buffer_atr=cfg.support_buffer_atr)
                 risk_budget = cfg.initial_cash * cfg.risk_percent_per_trade / 100
