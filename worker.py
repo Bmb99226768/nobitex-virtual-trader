@@ -87,7 +87,9 @@ async def _record_cron_event(database, event_type: str, payload: dict) -> bool:
 class Default(WorkerEntrypoint):
     async def scheduled(self, controller, env, ctx):
         """Dispatch a paper-only cycle using the entrypoint's verified bindings."""
-        runtime_env = self.env
+        # Scheduled handlers receive their bindings explicitly; use that
+        # documented environment object rather than relying on entrypoint state.
+        runtime_env = env
         cron = str(getattr(controller, "cron", "unknown"))
         scheduled_time_ms = getattr(controller, "scheduledTime", None)
         audit = {"cron": cron, "scheduled_time_ms": scheduled_time_ms}
