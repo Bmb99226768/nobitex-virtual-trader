@@ -1,10 +1,7 @@
 {
-  "request_id": "inspect-cron-argument-bindings-1415z-2026-12-13",
+  "request_id": "inspect-wet-xpl-cake-chz-candles-schema",
   "operations": [
-    "worker_observability_errors",
-    "worker_scheduled_invocations",
-    "worker_cron_status",
-    "d1_cron_audit",
-    "worker_deployments"
+    "d1_schema",
+    "d1_row_counts"
   ]
 }
