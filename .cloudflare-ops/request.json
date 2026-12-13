@@ -1,6 +1,6 @@
 {
-  "request_id": "inspect-cron-logs-retry-2026-12-13",
+  "request_id": "validate-manual-paper-dispatch-2026-12-13",
   "operations": [
-    "worker_observability_events"
+    "dispatch_paper_cycle_test"
   ]
 }
