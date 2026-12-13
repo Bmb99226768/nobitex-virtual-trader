@@ -1,6 +1,8 @@
 {
-  "request_id": "read-cron-event-payloads-2026-12-13",
+  "request_id": "inspect-runtime-bindings-2026-12-13",
   "operations": [
-    "worker_observability_errors"
+    "worker_settings",
+    "d1_schema",
+    "d1_row_counts"
   ]
 }
