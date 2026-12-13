@@ -62,7 +62,10 @@ def score_opportunity(*, symbol, price_toman, day_change_percent,
             score += points
             reasons.append(f"ساختار {name} صعودی")
         elif structure == "downtrend":
-            hard_blocks.append(f"ساختار {name} نزولی است")
+            if name in ("۱ساعت", "۴ساعت"):
+                hard_blocks.append(f"ساختار {name} نزولی است")
+            else:
+                reasons.append(f"ساختار {name} فعلاً اصلاحی/نزولی است؛ تا بازگشت تأییدشده فقط زیر نظر می‌ماند")
 
     rsi = _float(five.get("rsi14"))
     if rsi is not None and 50 <= rsi <= 68:
@@ -92,6 +95,19 @@ def score_opportunity(*, symbol, price_toman, day_change_percent,
         return {"stage": "rejected", "score": round(score, 1),
                 "reasons": reasons, "blocks": hard_blocks,
                 "entry_authorized": False}
+    # Short-timeframe weakness is a caution, not an automatic market-wide
+    # rejection. It still blocks entry until the 5m trend turns up and 15m
+    # is at least neutral; higher timeframes must independently confirm.
+    five_structure = (five.get("market_structure") or {}).get("status")
+    fifteen_structure = (fifteen.get("market_structure") or {}).get("status")
+    if five_structure != "uptrend" or fifteen_structure not in ("uptrend", "mixed"):
+        return { "stage": "watch", "score": round(score, 1),
+                 "reasons": reasons + ["روند کوتاه‌مدت هنوز برای ورود تأیید نشده؛ منتظر برگشت ساختار ۵/۱۵ دقیقه می‌مانیم"],
+                 "entry_authorized": False }
+    if (hourly.get("market_structure") or {}).get("status") != "uptrend" or (four_hour.get("market_structure") or {}).get("status") != "uptrend":
+        return { "stage": "watch", "score": round(score, 1),
+                 "reasons": reasons + ["زمینه روند ۱ و ۴ ساعت هم‌جهت صعودی نیست"],
+                 "entry_authorized": False }
     setup_stage = (analysis.get("setup") or {}).get("stage")
     if setup_stage != "buy_confirmed":
         return {"stage": "watch", "score": round(score, 1),
