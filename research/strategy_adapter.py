@@ -122,6 +122,12 @@ def build_multitimeframe_signal_fn(
         else:
             action = "hold"
 
+        fast_momentum = (analysis.get("short_wave") or {}).get("fast_momentum") or {}
+        fast_momentum_stage = (
+            "early_impulse" if fast_momentum.get("early_impulse") is True
+            else fast_momentum.get("status", "unknown")
+        )
+
         return {
             "action": action,
             "reason": "production_opportunity_" + str(opportunity_stage),
@@ -140,9 +146,17 @@ def build_multitimeframe_signal_fn(
             "explosive_opportunity_stage": (
                 analysis.get("explosive_opportunity") or {}
             ).get("stage", "unknown"),
-            "fast_momentum_stage": (
-                (analysis.get("short_wave") or {}).get("fast_momentum") or {}
-            ).get("stage", "unknown"),
+            "fast_momentum_stage": fast_momentum_stage,
+            "fast_momentum_diagnostics": {
+                "status": fast_momentum.get("status"),
+                "early_impulse": fast_momentum.get("early_impulse"),
+                "windows": fast_momentum.get("windows", {}),
+                "rvol5m": fast_momentum.get("rvol5m"),
+                "volume_trend_ratio_3v3": fast_momentum.get("volume_trend_ratio_3v3"),
+                "buy_pressure_proxy": fast_momentum.get("buy_pressure_proxy"),
+                "volume_demand_confirmed": fast_momentum.get("volume_demand_confirmed"),
+                "reasons": fast_momentum.get("reasons", []),
+            },
             "timeframe_candle_times": {
                 "5m": (analysis.get("timeframes", {}).get("5m") or {}).get("candle_time"),
                 "15m": (analysis.get("timeframes", {}).get("15m") or {}).get("candle_time"),
