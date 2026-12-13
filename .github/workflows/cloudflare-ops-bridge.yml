@@ -181,6 +181,7 @@ jobs:
                           "compatibility_date": result.get("compatibility_date"),
                           "compatibility_flags": result.get("compatibility_flags") or [],
                           "usage_model": result.get("usage_model"),
+                      "observability": result.get("observability"),
                           "bindings": [
                               {"name": b.get("name"), "type": b.get("type")}
                               for b in bindings
