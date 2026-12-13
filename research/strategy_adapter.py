@@ -132,6 +132,17 @@ def build_multitimeframe_signal_fn(
             "opportunity_reasons": opportunity.get("reasons", []),
             "opportunity_blocks": opportunity.get("blocks", []),
             "analysis_status": analysis.get("status"),
+            "timeframe_statuses": {
+                name: (analysis.get("timeframes", {}).get(name) or {}).get("status")
+                for name in ("5m", "15m", "1h", "4h")
+            },
+            "setup_reasons": setup.get("reasons", []),
+            "explosive_opportunity_stage": (
+                analysis.get("explosive_opportunity") or {}
+            ).get("stage", "unknown"),
+            "fast_momentum_stage": (
+                (analysis.get("short_wave") or {}).get("fast_momentum") or {}
+            ).get("stage", "unknown"),
             "timeframe_candle_times": {
                 "5m": (analysis.get("timeframes", {}).get("5m") or {}).get("candle_time"),
                 "15m": (analysis.get("timeframes", {}).get("15m") or {}).get("candle_time"),
