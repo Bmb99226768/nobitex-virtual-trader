@@ -292,7 +292,8 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
                 if isinstance(decision, Mapping):
                     fast_diag = decision.get("fast_momentum_diagnostics") or {}
                     if decision.get("setup_stage") == "buy_confirmed" or fast_diag.get("early_impulse") is True:
-                        if len(diagnostic_candidates) < 500:
+                        # Preserve the full early-impulse sample and every confirmed setup for diagnosis.
+                        if len(diagnostic_candidates) < 5000:
                             diagnostic_candidates.append({
                                 "symbol": symbol, "decision_time": decision.get("decision_time"),
                                 "setup_stage": decision.get("setup_stage"),
