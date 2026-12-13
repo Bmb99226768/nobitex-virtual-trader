@@ -141,6 +141,10 @@ def build_multitimeframe_signal_fn(
             "order_book_available": False,
             "assumed_spread_percent": assumed_spread,
             "explosive_entry_evaluated": False,
+            "risk_context": {
+                "atr_5m": (analysis.get("timeframes", {}).get("5m") or {}).get("atr14"),
+                "recent_candles_5m": (analysis.get("timeframes", {}).get("5m") or {}).get("recent_candles", []),
+            },
         }
 
     return signal_fn
