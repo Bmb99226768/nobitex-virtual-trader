@@ -345,7 +345,7 @@ jobs:
                       payload = api("POST", f"/accounts/{account_id}/workers/observability/telemetry/query", query)
                       result = payload.get("result") or {}
                       invocations = result.get("invocations") or {}
-                      reports.append({"operation": operation, "window_start": start.isoformat(), "window_end": end.isoformat(), "run": result.get("run"), "invocations": invocations})
+                      reports.append({"operation": operation, "window_start": start.isoformat(), "window_end": end.isoformat(), "run": result.get("run"), "events": result.get("events") or {}})
                   elif operation == "worker_cron_status":
                       state_token = os.environ.get("CLOUDFLARE_STATE_TOKEN", "").strip()
                       if not state_token:
