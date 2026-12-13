@@ -1,6 +1,8 @@
 {
-  "request_id": "validate-manual-paper-dispatch-2026-12-13",
+  "request_id": "deploy-explicit-cron-env-fix-2026-12-13",
   "operations": [
-    "dispatch_paper_cycle_test"
+    "deploy_worker",
+    "worker_deployments",
+    "worker_schedules"
   ]
 }
