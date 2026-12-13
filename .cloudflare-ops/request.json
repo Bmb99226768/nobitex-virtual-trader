@@ -1,10 +1,11 @@
 {
-  "request_id": "bridge-v2-readonly-validation-2026-12-13",
+  "request_id": "cloudflare-schedule-audit-2026-12-13",
   "operations": [
     "verify_token",
     "list_workers",
     "worker_settings",
     "worker_deployments",
+    "worker_schedules",
     "list_d1_databases",
     "d1_schema",
     "d1_migrations",
