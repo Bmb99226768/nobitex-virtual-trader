@@ -118,35 +118,50 @@ def analyze_fast_momentum(candles, *, live_price=None):
         )
 
     windows = result["windows"]
-    impulse = (
-        (windows.get("5m") is not None and windows["5m"] >= 0.55)
-        or (windows.get("10m") is not None and windows["10m"] >= 0.85)
-        or (windows.get("15m") is not None and windows["15m"] >= 1.10)
-        or (windows.get("30m") is not None and windows["30m"] >= 1.60)
+    # A small positive 5-15m fluctuation is NOT an early uptrend.
+    # Require a meaningful cumulative move, continuation in the latest bar,
+    # consecutive bullish candle structure, and expanding positive-demand volume.
+    w5, w15, w30, w60 = (windows.get(key) for key in ("5m", "15m", "30m", "60m"))
+    threshold_met = bool(
+        (w15 is not None and w15 >= 2.0 and w5 is not None and w5 >= 0.20)
+        or (w30 is not None and w30 >= 3.0 and w15 is not None
+            and w15 >= 1.0 and w5 is not None and w5 >= 0.20)
+        or (w60 is not None and w60 >= 3.5 and w30 is not None
+            and w30 >= 1.5 and w15 is not None and w15 >= 0.5
+            and w5 is not None and w5 >= 0.20)
+    )
+    last_three = rows[-3:]
+    bullish_bars = sum(1 for row in last_three if row["close"] > row["open"])
+    continuation = (
+        bullish_bars >= 2
+        and (result["last_candle_change"] or 0) >= 0.20
+        and result["close_location"] is not None
+        and result["close_location"] >= 0.60
+    )
+    # OHLCV gives only a buy-pressure proxy, not true aggressor-side volume.
+    result["volume_demand_confirmed"] = bool(
+        result["volume_trend_ratio_3v3"] is not None
+        and result["volume_trend_ratio_3v3"] >= 1.20
+        and result["buy_pressure_proxy"] is not None
+        and result["buy_pressure_proxy"] >= 0.58
     )
     corroboration = []
-    if result["rvol5m"] is not None and result["rvol5m"] >= 1.35:
-        corroboration.append("افزایش حجم کندل اخیر")
     if result["volume_demand_confirmed"]:
-        corroboration.append("رشد پیوسته حجم همراه با فشار خرید مثبت")
-    elif result["volume_trend_ratio_3v3"] is not None:
-        result["reasons"].append("افزایش حجم یا فشار خرید هنوز تأیید نشده")
+        corroboration.append("افزایش پیوسته حجم و فشار تقاضای مثبت")
+    else:
+        result["reasons"].append("حجم و فشار تقاضا به حد تأیید نرسیده است")
+    if continuation:
+        corroboration.append("ادامه حرکت در کندل‌های بسته‌شده")
     if result["acceleration5m"] is not None and result["acceleration5m"] >= 0.25:
-        corroboration.append("افزایش شتاب")
-    if (result["close_location"] is not None
-            and result["close_location"] >= 0.70
-            and (result["last_candle_change"] or 0) > 0):
-        corroboration.append("بسته‌شدن کندل نزدیک سقف")
-    positive_windows = sum(
-        1 for key in ("5m", "10m", "15m")
-        if windows.get(key) is not None and windows[key] > 0
-    )
-    if positive_windows >= 2:
-        corroboration.append("هم‌جهتی بازه‌های کوتاه")
+        corroboration.append("شتاب کندلی مثبت")
     result["corroboration"] = corroboration
-    result["early_impulse"] = bool(impulse and len(corroboration) >= 1)
-    if impulse:
-        result["reasons"].append("شتاب مثبت در یکی از بازه‌های ۵ تا ۳۰ دقیقه")
+    result["early_impulse"] = bool(threshold_met and continuation and result["volume_demand_confirmed"])
+    if not threshold_met:
+        result["reasons"].append("رشد تجمعی ۱۵/۳۰/۶۰ دقیقه‌ای به آستانه لازم نرسیده است")
+    if not continuation:
+        result["reasons"].append("تداوم صعود در کندل‌های اخیر تأیید نشده است")
+    if result["early_impulse"]:
+        result["reasons"].append("رشد معنادار کوتاه‌مدت با تداوم و افزایش تقاضا تأیید شد")
     result["reasons"].extend(corroboration)
     result["status"] = "ok"
     return result
