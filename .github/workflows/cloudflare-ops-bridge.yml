@@ -1,0 +1,275 @@
+name: Cloudflare Operations Bridge
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".cloudflare-ops/request.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-operations-bridge
+  cancel-in-progress: false
+
+jobs:
+  inspect-cloudflare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
+      CLOUDFLARE_WORKER_NAME: nobitex-virtual-trader
+      CLOUDFLARE_D1_DATABASE_ID: 433ff641-b5a5-4477-8da4-d57a7c003b0d
+    steps:
+      - name: Checkout request
+        uses: actions/checkout@v4
+
+      - name: Execute allowlisted read-only Cloudflare operations
+        env:
+          GITHUB_STEP_SUMMARY: ${{ env.GITHUB_STEP_SUMMARY }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+          account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+          worker_name = os.environ["CLOUDFLARE_WORKER_NAME"]
+          database_id = os.environ["CLOUDFLARE_D1_DATABASE_ID"]
+
+          if not token or not account_id:
+              print("CLOUDFLARE_BRIDGE_ERROR: required secret or account configuration is missing")
+              sys.exit(1)
+
+          request_path = Path(".cloudflare-ops/request.json")
+          request = json.loads(request_path.read_text(encoding="utf-8"))
+          request_id = str(request.get("request_id", ""))
+          if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", request_id):
+              print("CLOUDFLARE_BRIDGE_ERROR: invalid request_id")
+              sys.exit(1)
+
+          allowed = {
+              "verify_token",
+              "list_workers",
+              "worker_settings",
+              "worker_deployments",
+              "list_d1_databases",
+              "d1_schema",
+              "d1_migrations",
+              "d1_row_counts",
+          }
+          operations = request.get("operations")
+          if not isinstance(operations, list) or not operations or any(op not in allowed for op in operations):
+              print("CLOUDFLARE_BRIDGE_ERROR: request contains an unsupported operation")
+              sys.exit(1)
+
+          base = "https://api.cloudflare.com/client/v4"
+
+          def api(method, path, body=None):
+              data = None if body is None else json.dumps(body, separators=(",", ":")).encode()
+              req = urllib.request.Request(
+                  base + path,
+                  data=data,
+                  method=method,
+                  headers={
+                      "Authorization": "Bearer " + token,
+                      "Accept": "application/json",
+                      "Content-Type": "application/json",
+                      "User-Agent": "NobitexVirtualTrader-CloudflareOps/1.0",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      payload = json.loads(response.read().decode("utf-8"))
+              except urllib.error.HTTPError as error:
+                  detail = error.read(1200).decode("utf-8", "replace")
+                  try:
+                      parsed = json.loads(detail)
+                      messages = [str(x.get("message", "")) for x in parsed.get("errors", [])]
+                      detail = "; ".join(x for x in messages if x) or "Cloudflare API request failed"
+                  except Exception:
+                      detail = "Cloudflare API request failed"
+                  raise RuntimeError(f"HTTP {error.code}: {detail}")
+              if not payload.get("success", False):
+                  messages = [str(x.get("message", "")) for x in payload.get("errors", [])]
+                  raise RuntimeError("; ".join(x for x in messages if x) or "Cloudflare API returned success=false")
+              return payload
+
+          def d1_query(sql):
+              payload = api(
+                  "POST",
+                  f"/accounts/{account_id}/d1/database/{database_id}/query",
+                  {"sql": sql},
+              )
+              batches = payload.get("result") or []
+              if not batches:
+                  return []
+              return batches[0].get("results") or []
+
+          reports = []
+          failures = []
+
+          for operation in operations:
+              try:
+                  if operation == "verify_token":
+                      result = api("GET", "/user/tokens/verify").get("result") or {}
+                      reports.append({
+                          "operation": operation,
+                          "status": result.get("status", "unknown"),
+                          "expires_on": result.get("expires_on"),
+                      })
+
+                  elif operation == "list_workers":
+                      result = api("GET", f"/accounts/{account_id}/workers/scripts?per_page=100").get("result") or []
+                      reports.append({
+                          "operation": operation,
+                          "count": len(result),
+                          "workers": [
+                              {
+                                  "name": item.get("id"),
+                                  "created_on": item.get("created_on"),
+                                  "modified_on": item.get("modified_on"),
+                              }
+                              for item in result
+                          ],
+                      })
+
+                  elif operation == "worker_settings":
+                      result = api(
+                          "GET",
+                          f"/accounts/{account_id}/workers/scripts/{worker_name}/settings",
+                      ).get("result") or {}
+                      bindings = result.get("bindings") or []
+                      reports.append({
+                          "operation": operation,
+                          "worker": worker_name,
+                          "compatibility_date": result.get("compatibility_date"),
+                          "compatibility_flags": result.get("compatibility_flags") or [],
+                          "usage_model": result.get("usage_model"),
+                          "bindings": [
+                              {"name": b.get("name"), "type": b.get("type")}
+                              for b in bindings
+                          ],
+                          "binding_count": len(bindings),
+                      })
+
+                  elif operation == "worker_deployments":
+                      payload = api(
+                          "GET",
+                          f"/accounts/{account_id}/workers/scripts/{worker_name}/deployments?per_page=10",
+                      )
+                      result = payload.get("result") or {}
+                      deployments = result.get("deployments") or []
+                      reports.append({
+                          "operation": operation,
+                          "worker": worker_name,
+                          "deployments": [
+                              {
+                                  "id": d.get("id"),
+                                  "created_on": d.get("created_on"),
+                                  "source": d.get("source"),
+                                  "strategy": d.get("strategy"),
+                                  "versions": d.get("versions") or [],
+                              }
+                              for d in deployments[:10]
+                          ],
+                      })
+
+                  elif operation == "list_d1_databases":
+                      result = api(
+                          "GET",
+                          f"/accounts/{account_id}/d1/database?per_page=100",
+                      ).get("result") or []
+                      reports.append({
+                          "operation": operation,
+                          "count": len(result),
+                          "databases": [
+                              {
+                                  "name": d.get("name"),
+                                  "uuid": d.get("uuid"),
+                                  "version": d.get("version"),
+                                  "jurisdiction": d.get("jurisdiction"),
+                                  "file_size": d.get("file_size"),
+                              }
+                              for d in result
+                          ],
+                      })
+
+                  elif operation == "d1_schema":
+                      rows = d1_query(
+                          "SELECT type, name, tbl_name, sql "
+                          "FROM sqlite_master "
+                          "WHERE type IN ('table','index','trigger') "
+                          "ORDER BY type, name"
+                      )
+                      reports.append({
+                          "operation": operation,
+                          "objects": rows,
+                      })
+
+                  elif operation == "d1_migrations":
+                      rows = d1_query("SELECT name FROM d1_migrations ORDER BY name")
+                      reports.append({
+                          "operation": operation,
+                          "applied_migrations": [r.get("name") for r in rows],
+                      })
+
+                  elif operation == "d1_row_counts":
+                      tables = [
+                          "portfolio", "positions", "orders", "fills",
+                          "closed_trades", "wave_states", "runtime_events",
+                          "historical_candles", "scan_state",
+                      ]
+                      counts = {}
+                      existing = {
+                          r.get("name")
+                          for r in d1_query(
+                              "SELECT name FROM sqlite_master WHERE type='table'"
+                          )
+                      }
+                      for table in tables:
+                          if table not in existing:
+                              counts[table] = None
+                              continue
+                          rows = d1_query(f"SELECT COUNT(*) AS row_count FROM \"{table}\"")
+                          counts[table] = rows[0].get("row_count") if rows else None
+                      reports.append({
+                          "operation": operation,
+                          "row_counts": counts,
+                      })
+
+              except Exception as error:
+                  failures.append({"operation": operation, "error": str(error)[:500]})
+                  reports.append({"operation": operation, "failed": True, "error": str(error)[:500]})
+
+          report = {
+              "request_id": request_id,
+              "operations_requested": operations,
+              "reports": reports,
+              "failures": failures,
+          }
+          rendered = json.dumps(report, ensure_ascii=False, indent=2)
+          print("CLOUDFLARE_OPS_REPORT_BEGIN")
+          print(rendered)
+          print("CLOUDFLARE_OPS_REPORT_END")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as summary:
+                  summary.write("# Cloudflare operations report\n\n")
+                  summary.write(f"- Request: `{request_id}`\n")
+                  summary.write("- Mode: read-only\n\n")
+                  summary.write("```json\n" + rendered + "\n```\n")
+
+          if failures:
+              sys.exit(1)
+          PY
