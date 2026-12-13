@@ -87,6 +87,7 @@ jobs:
               "d1_row_counts",
               "d1_ledger_details",
               "dispatch_paper_cycle_test",
+              "worker_cron_status",
               "deploy_worker",
           }
           operations = request.get("operations")
@@ -297,6 +298,23 @@ jobs:
                               "Authorization": "Bearer " + state_token,
                               "Accept": "application/json",
                               "Content-Type": "application/json",
+                              "User-Agent": "NobitexVirtualTrader-CloudflareOps/1.0",
+                          },
+                      )
+                      with urllib.request.urlopen(req, timeout=30) as response:
+                          body = json.loads(response.read().decode("utf-8"))
+                          reports.append({"operation": operation, "http_status": response.status, "result": body})
+
+                  elif operation == "worker_cron_status":
+                      state_token = os.environ.get("CLOUDFLARE_STATE_TOKEN", "").strip()
+                      if not state_token:
+                          raise RuntimeError("CLOUDFLARE_STATE_TOKEN is not configured")
+                      req = urllib.request.Request(
+                          "https://nobitex-virtual-trader.maryam-bahram95.workers.dev/internal/cron-status",
+                          method="GET",
+                          headers={
+                              "Authorization": "Bearer " + state_token,
+                              "Accept": "application/json",
                               "User-Agent": "NobitexVirtualTrader-CloudflareOps/1.0",
                           },
                       )
