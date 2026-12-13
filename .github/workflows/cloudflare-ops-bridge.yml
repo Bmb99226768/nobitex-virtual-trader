@@ -273,6 +273,18 @@ jobs:
 
                   elif operation == "d1_cron_audit":
                       reports.append({"operation": operation, "events": d1_query("SELECT id, event_type, payload_json, created_at FROM runtime_events ORDER BY id DESC LIMIT 30")})
+                  elif operation == "d1_alerted_market_candles":
+                      symbols = ["WETIRT", "XPLIRT", "CAKEIRT", "CHZIRT"]
+                      candles = {}
+                      for symbol in symbols:
+                          candles[symbol] = {}
+                          for resolution in ["5", "15", "60", "240"]:
+                              candles[symbol][resolution] = d1_query(
+                                  "SELECT timestamp, open_toman, high_toman, low_toman, close_toman, volume "
+                                  "FROM historical_candles WHERE symbol=? AND resolution=? ORDER BY timestamp DESC LIMIT 15",
+                                  [symbol, resolution],
+                              )
+                      reports.append({"operation": operation, "candles": candles})
                   elif operation == "d1_ledger_details":
                       reports.append({
                           "operation": operation,
