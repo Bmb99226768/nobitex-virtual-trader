@@ -79,6 +79,7 @@ jobs:
               "list_workers",
               "worker_settings",
               "worker_deployments",
+              "worker_schedules",
               "list_d1_databases",
               "d1_schema",
               "d1_migrations",
@@ -199,6 +200,26 @@ jobs:
                                   "versions": d.get("versions") or [],
                               }
                               for d in deployments[:10]
+                          ],
+                      })
+
+                  elif operation == "worker_schedules":
+                      result = api(
+                          "GET",
+                          f"/accounts/{account_id}/workers/scripts/{worker_name}/schedules",
+                      ).get("result") or {}
+                      schedules = result.get("schedules") or []
+                      reports.append({
+                          "operation": operation,
+                          "worker": worker_name,
+                          "count": len(schedules),
+                          "schedules": [
+                              {
+                                  "cron": item.get("cron"),
+                                  "created_on": item.get("created_on"),
+                                  "modified_on": item.get("modified_on"),
+                              }
+                              for item in schedules
                           ],
                       })
 
