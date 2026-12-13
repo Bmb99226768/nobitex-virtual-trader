@@ -1,8 +1,8 @@
 {
-  "request_id": "inspect-runtime-bindings-2026-12-13",
+  "request_id": "inspect-runtime-events-2026-12-13",
   "operations": [
+    "d1_cron_audit",
     "worker_settings",
-    "d1_schema",
-    "d1_row_counts"
+    "worker_schedules"
   ]
 }
