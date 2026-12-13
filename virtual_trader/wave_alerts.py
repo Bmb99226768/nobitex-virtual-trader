@@ -165,6 +165,13 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
             "message": f"هشدار تضعیف موج — ارز: {symbol}\nقیمت به‌طور معنادار زیر مرجع شروع موج قرار گرفته؛ روند قبلی فعلاً معتبر نیست."
         }}
 
+    if prior_active and not quality_ok:
+        # Do not emit strengthening/entry messages while the higher-timeframe
+        # trend or buying-pressure gate is no longer satisfied.
+        state = {**prior, "last_quality_rejections": quality_rejections,
+                 "last_evaluated_at": now, "last_price": price}
+        return {"state": state, "alert": None}
+
     peak = max(int(prior.get("peak_score") or last_score), score)
     elapsed = now - last_alert_time
     if score >= last_score + 2 and elapsed >= update_cooldown_seconds:
