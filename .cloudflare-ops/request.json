@@ -1,9 +1,8 @@
 {
-  "request_id": "deploy-cron-audit-and-verify-2026-12-13",
+  "request_id": "verify-deployed-cron-audit-2026-12-13",
   "operations": [
-    "worker_settings",
-    "worker_deployments",
     "worker_schedules",
-    "deploy_worker"
+    "worker_deployments",
+    "worker_cron_status"
   ]
 }
