@@ -29,6 +29,8 @@ class PaperExecutionConfig:
     trailing_activation_atr: float = 2.0
     trailing_atr_multiple: float = 2.0
     structure_buffer_atr: float = 0.25
+    minimum_net_room_percent: float = 4.0
+    minimum_reward_risk_ratio: float = 1.5
 
     def __post_init__(self):
         if not 0 < self.risk_percent <= 2:
@@ -87,6 +89,84 @@ def _frame_values(analysis):
     if atr <= 0 or support is None or swing is None:
         return None, None, None
     return atr, support, swing
+
+
+
+def assess_reward_room(
+    analysis, entry_price, stop_price, *, fee_rate,
+    entry_slippage_rate, exit_slippage_rate,
+    minimum_net_room_percent=4.0, minimum_reward_risk_ratio=1.5,
+):
+    """Require realistic net upside to the nearest 4h ceiling before paper entry."""
+    frames = (analysis or {}).get("timeframes") or {}
+    candles = ((frames.get("4h") or {}).get("recent_candles") or [])
+    rows = []
+    for candle in candles:
+        try:
+            high = float(candle["high"])
+            low = float(candle["low"])
+            close = float(candle["close"])
+            if min(high, low, close) > 0 and high >= max(low, close):
+                rows.append({"high": high, "low": low, "close": close})
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+    if len(rows) < 16:
+        return {"eligible": False, "reason": "تاریخچه معتبر ۴ساعته برای سنجش مقاومت کافی نیست"}
+
+    entry = float(entry_price)
+    stop = float(stop_price)
+    if entry <= 0 or stop <= 0 or stop >= entry:
+        return {"eligible": False, "reason": "قیمت ورود یا حد ضرر برای محاسبه نسبت سود به زیان معتبر نیست"}
+
+    # Use confirmed local swing highs first; otherwise the prior 4h range high.
+    pivot_highs = []
+    for index in range(1, len(rows) - 1):
+        high = rows[index]["high"]
+        if high >= rows[index - 1]["high"] and high > rows[index + 1]["high"] and high > entry:
+            pivot_highs.append(high)
+    resistance = min(pivot_highs) if pivot_highs else None
+    resistance_source = "pivot_4h"
+    if resistance is None:
+        prior_high = max(row["high"] for row in rows[:-1])
+        if prior_high > entry:
+            resistance = prior_high
+            resistance_source = "prior_4h_range_high"
+        else:
+            # No ceiling above price is acceptable only after a completed 4h
+            # candle has closed above the preceding 4h range.
+            if rows[-1]["close"] > prior_high:
+                return {
+                    "eligible": True, "resistance": None,
+                    "resistance_source": "confirmed_4h_breakout",
+                    "net_room_percent": None, "reward_risk_ratio": None,
+                    "reason": "قیمت بالای سقف قبلی ۴ساعته تثبیت شده؛ مقاومت بالاسر در داده اخیر دیده نمی‌شود",
+                }
+            return {"eligible": False, "reason": "مقاومت بالاسر یا شکست معتبر سقف ۴ساعته مشخص نیست"}
+
+    gross_room = (resistance / entry - 1.0) * 100.0
+    round_trip_cost = (
+        float(fee_rate) + float(entry_slippage_rate)
+        + float(fee_rate) + float(exit_slippage_rate)
+    ) * 100.0
+    net_room = gross_room - round_trip_cost
+    net_risk = (entry - stop) / entry * 100.0 + round_trip_cost
+    ratio = net_room / net_risk if net_risk > 0 else 0.0
+    eligible = net_room >= float(minimum_net_room_percent) and ratio >= float(minimum_reward_risk_ratio)
+    reason = (
+        "فضای سود خالص تا مقاومت کافی است"
+        if eligible else
+        "فضای سود خالص تا مقاومت یا نسبت سود به زیان کافی نیست"
+    )
+    return {
+        "eligible": eligible, "resistance": resistance,
+        "resistance_source": resistance_source,
+        "gross_room_percent": round(gross_room, 4),
+        "estimated_round_trip_cost_percent": round(round_trip_cost, 4),
+        "net_room_percent": round(net_room, 4),
+        "net_risk_percent": round(net_risk, 4),
+        "reward_risk_ratio": round(ratio, 4),
+        "reason": reason,
+    }
 
 
 def execute_paper_cycle(
@@ -218,6 +298,21 @@ def execute_paper_cycle(
                 atr_multiple=cfg.stop_atr_multiple,
                 support_buffer_atr=cfg.support_buffer_atr,
             )
+            reward_room = assess_reward_room(
+                analysis, entry_reference, stop,
+                fee_rate=cfg.fee_rate,
+                entry_slippage_rate=cfg.entry_slippage_rate,
+                exit_slippage_rate=cfg.exit_slippage_rate,
+                minimum_net_room_percent=cfg.minimum_net_room_percent,
+                minimum_reward_risk_ratio=cfg.minimum_reward_risk_ratio,
+            )
+            if not reward_room["eligible"]:
+                actions.append({
+                    "symbol": symbol, "action": "entry_blocked",
+                    "reason": reward_room["reason"],
+                    "reward_room": reward_room,
+                })
+                continue
             risk_budget = float(broker.initial_cash) * cfg.risk_percent / 100.0
             allocation_cap = min(
                 float(broker.initial_cash) * cfg.position_allocation_fraction,
@@ -260,6 +355,7 @@ def execute_paper_cycle(
                 "risk_budget_toman": round(risk_budget, 2),
                 "estimated_loss_toman": round(sizing.estimated_total_loss, 2),
                 "position_value_toman": round(float(sizing.notional), 2),
+                "reward_room": reward_room,
                 "stop_diagnostics": {
                     "atr_5m": round(atr, 8),
                     "support_5m": round(support, 8),
