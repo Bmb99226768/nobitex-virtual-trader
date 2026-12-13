@@ -11,7 +11,7 @@ def analysis(*, h1=0.0, h2=0.0, h3=0.0, d1=0.0, d2=0.0,
     return {
         "short_wave": {
             "changes": {"1h": h1, "2h": h2, "3h": h3},
-            "fast_momentum": {**(fast or {}), "volume_demand_confirmed": True},
+            "fast_momentum": {"volume_demand_confirmed": True, **(fast or {})},
         },
         "long_wave": {"windows": {
             "24h": {"available": True, "change_percent": d1},
