@@ -122,7 +122,9 @@ def _rsi(values, period=14):
     return 100 - 100 / (1 + avg_gain / avg_loss)
 
 
-def calculate_features(candles, expected_interval_seconds=None):
+def calculate_features(candles, expected_interval_seconds=None, recent_candle_count=20):
+    if not isinstance(recent_candle_count, int) or isinstance(recent_candle_count, bool) or recent_candle_count < 1:
+        raise ValueError("recent_candle_count must be a positive integer")
     rows = normalize_ohlcv(candles)
     # Indicators assume equally spaced observations. Use only the uninterrupted
     # suffix so a missing API candle cannot silently stretch a 5m/15m indicator.
@@ -157,7 +159,7 @@ def calculate_features(candles, expected_interval_seconds=None):
         "macd_hist": macd_values[-1] - signal if signal is not None else None,
         "atr14": atr, "rvol20": volumes[-1] / baseline if baseline > 0 else None,
         "market_structure": classify_market_structure(rows[-20:]),
-        "recent_candles": rows[-20:],
+        "recent_candles": rows[-recent_candle_count:],
     }
 
 
