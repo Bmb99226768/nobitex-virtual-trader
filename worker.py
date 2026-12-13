@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import time
 from decimal import Decimal
 
 from runtime.state_bridge import StateBridgeError, read_persistent_state, write_persistent_state
@@ -63,10 +64,44 @@ async def _dispatch_paper_cycle(env, trigger: str) -> None:
     print(f"GitHub paper cycle dispatched successfully; trigger={trigger}; batch_size=162")
 
 
+async def _record_cron_event(database, event_type: str, payload: dict) -> bool:
+    """Best-effort durable audit trail for scheduled Worker invocations."""
+    if database is None:
+        print("CRON_AUDIT_WRITE_SKIPPED: D1 binding is unavailable")
+        return False
+    try:
+        await database.prepare(
+            "INSERT INTO runtime_events (event_type, symbol, payload_json, created_at) "
+            "VALUES (?, NULL, ?, ?)"
+        ).bind(
+            event_type,
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+            int(time.time()),
+        ).run()
+        return True
+    except Exception as exc:
+        print(f"CRON_AUDIT_WRITE_FAILED: {type(exc).__name__}")
+        return False
+
+
 class Default(WorkerEntrypoint):
     async def scheduled(self, controller, env, ctx):
-        """Cron entrypoint; dormant until a Cron Trigger is configured."""
-        await _dispatch_paper_cycle(env, f"cron:{getattr(controller, 'cron', 'unknown')}")
+        """Dispatch a paper-only cycle and persist an audit event for every Cron run."""
+        cron = str(getattr(controller, "cron", "unknown"))
+        scheduled_time_ms = getattr(controller, "scheduledTime", None)
+        audit = {"cron": cron, "scheduled_time_ms": scheduled_time_ms}
+        database = getattr(env, "DB", None)
+        await _record_cron_event(database, "cron_started", audit)
+        try:
+            await _dispatch_paper_cycle(env, f"cron:{cron}")
+            await _record_cron_event(database, "cron_dispatch_succeeded", audit)
+        except Exception as exc:
+            await _record_cron_event(
+                database,
+                "cron_dispatch_failed",
+                {**audit, "error_type": type(exc).__name__},
+            )
+            raise
 
     async def fetch(self, request):
         # Workers Request.url is absolute (scheme + host + path).
@@ -100,6 +135,50 @@ class Default(WorkerEntrypoint):
                     "error": "github_dispatch_failed",
                     "detail": str(exc)[:400],
                 }, 502)
+
+        if path in {"/internal/cron-status", "/internal/cron-status/"}:
+            if request.method != "GET":
+                return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
+            token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
+            supplied = str(request.headers.get("Authorization", "") or "")
+            expected = f"Bearer {token}" if token else ""
+            if not token or not hmac.compare_digest(supplied, expected):
+                return _json_response({"ok": False, "error": "unauthorized"}, 401)
+            database = getattr(self.env, "DB", None)
+            if database is None:
+                return _json_response({"ok": False, "error": "d1_not_configured"}, 503)
+            try:
+                result = await database.prepare(
+                    "SELECT event_type, payload_json, created_at FROM runtime_events "
+                    "WHERE event_type LIKE 'cron_%' ORDER BY id DESC LIMIT 20"
+                ).all()
+                rows = getattr(result, "results", None)
+                if rows is None and isinstance(result, dict):
+                    rows = result.get("results", [])
+                events = []
+                for row in rows or []:
+                    if hasattr(row, "to_py"):
+                        row = row.to_py()
+                    elif not isinstance(row, dict):
+                        keys = getattr(row, "keys", None)
+                        row = {key: getattr(row, key) for key in keys()} if callable(keys) else dict(row)
+                    try:
+                        payload = json.loads(row.get("payload_json") or "{}")
+                    except (TypeError, ValueError):
+                        payload = {"raw": str(row.get("payload_json", ""))[:300]}
+                    events.append({
+                        "event_type": row.get("event_type"),
+                        "created_at": row.get("created_at"),
+                        "payload": payload,
+                    })
+                return _json_response({
+                    "ok": True,
+                    "configured_cron": "*/15 * * * *",
+                    "event_count": len(events),
+                    "events": events,
+                })
+            except Exception:
+                return _json_response({"ok": False, "error": "cron_status_read_failed"}, 500)
 
         if path in {"/internal/history", "/internal/history/"}:
             token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
