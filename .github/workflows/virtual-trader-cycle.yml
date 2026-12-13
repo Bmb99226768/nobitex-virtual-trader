@@ -1,10 +1,13 @@
-name: Nobitex Virtual Trader Cycle
+name: Nobitex Read-only Scan Benchmark
 
 on:
+  push:
+    branches:
+      - experiment/scan-throughput-0-5s
   workflow_dispatch:
     inputs:
       batch_size:
-        description: "Eligible IRT markets to analyze in this full-universe cycle"
+        description: "Number of eligible IRT markets to benchmark"
         required: true
         default: "162"
         type: string
@@ -12,34 +15,24 @@ on:
 permissions:
   contents: read
 
+# Share the production cycle lock so the benchmark cannot overlap a live scan.
 concurrency:
   group: nobitex-virtual-trader-cycle
   cancel-in-progress: false
 
 jobs:
-  paper-analysis:
+  read-only-benchmark:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      CLOUDFLARE_STATE_URL: ${{ secrets.CLOUDFLARE_STATE_URL }}
-      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_STATE_TOKEN }}
-      BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
-      BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
       SCAN_BATCH_SIZE: ${{ inputs.batch_size || '162' }}
       NOBITEX_REQUEST_DELAY_SECONDS: "0.5"
     steps:
-      - name: Checkout
+      - name: Checkout experimental branch
         uses: actions/checkout@v4
-        with:
-          ref: feature/analysis-engine-port
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Validate private runtime configuration
-        run: |
-          test -n "$CLOUDFLARE_STATE_URL"
-          test -n "$CLOUDFLARE_STATE_TOKEN"
-          case "$CLOUDFLARE_STATE_URL" in https://*) ;; *) exit 1 ;; esac
-      - name: Run one paper-analysis cycle
-        run: python -m runtime.github_actions_runner
+      - name: Run read-only public market scan benchmark
+        run: python -m runtime.benchmark_scan
