@@ -1,9 +1,7 @@
 {
-  "request_id": "paper-ledger-audit-2026-12-13",
+  "request_id": "validate-paper-dispatch-2026-12-13",
   "operations": [
     "worker_schedules",
-    "d1_migrations",
-    "d1_row_counts",
-    "d1_ledger_details"
+    "dispatch_paper_cycle_test"
   ]
 }
