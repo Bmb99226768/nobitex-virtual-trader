@@ -72,7 +72,7 @@ def analyze_market_snapshot(
     fifteen_candles = aggregate_candles(rows_5m, interval_seconds=900)
     fifteen = calculate_features(fifteen_candles, expected_interval_seconds=900)
     hourly = calculate_features(rows_1h, expected_interval_seconds=3600)
-    four_hour = calculate_features(rows_4h, expected_interval_seconds=14400)
+    four_hour = calculate_features(rows_4h, expected_interval_seconds=14400, recent_candle_count=60)
     short_wave = analyze_price_wave(rows_5m)
     short_wave["fast_momentum"] = analyze_fast_momentum(
         rows_5m, live_price=live_price
