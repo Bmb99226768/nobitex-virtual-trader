@@ -2,6 +2,11 @@ name: Collect Full Nobitex Market Historical Research
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/analysis-engine-port
+    paths:
+      - ".github/workflows/collect-historical-research-sample.yml"
     inputs:
       candidate_limit:
         description: "Legacy sample input; ignored when collecting all eligible markets"
