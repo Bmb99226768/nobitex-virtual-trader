@@ -142,9 +142,18 @@ class RunnerTests(unittest.TestCase):
                 "ema20": 12010, "ema50": 11950,
             }
             other = {"status": "ok", "market_structure": up}
+            four_hour = {
+                "status": "ok", "market_structure": up,
+                "recent_candles": [
+                    {"time": 5000 + i * 14400, "open": 12000,
+                     "high": 12600, "low": 11900, "close": 12000,
+                     "volume": 100}
+                    for i in range(20)
+                ],
+            }
             return {
                 "status": "ok",
-                "timeframes": {"5m": five, "15m": other, "1h": other, "4h": other},
+                "timeframes": {"5m": five, "15m": other, "1h": other, "4h": four_hour},
                 "setup": {"stage": "buy_confirmed"},
                 "short_wave": {"fast_momentum": {
                     "volume_demand_confirmed": True,
