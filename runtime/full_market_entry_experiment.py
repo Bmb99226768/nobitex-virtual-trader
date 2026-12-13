@@ -22,6 +22,7 @@ def main():
     delay = float(os.getenv("NOBITEX_REQUEST_DELAY_SECONDS", "0.75"))
     timestamp = int(time.time())
 
+    scan_started = time.monotonic()
     scan = run_scan_cycle(
         NobitexPublicMarketData(),
         last_scanned_symbol=None,
@@ -31,6 +32,8 @@ def main():
         batch_size=batch_size,
         request_delay_seconds=delay,
     )
+
+    scan_elapsed = round(time.monotonic() - scan_started, 2)
 
     # This broker exists only in this process. No state bridge or messaging.
     broker = PaperBroker()
@@ -86,7 +89,7 @@ def main():
                 "request_count", "last_scanned_symbol",
             )
         },
-        "scan_elapsed_seconds": scan.get("elapsed_seconds"),
+        "scan_elapsed_seconds": scan_elapsed,
         "ordinary_stage_counts": dict(ordinary_counts),
         "explosive_stage_counts": dict(explosive_counts),
         "analysis_status_counts": dict(analysis_counts),
