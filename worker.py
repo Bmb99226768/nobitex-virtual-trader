@@ -89,7 +89,24 @@ class Default(WorkerEntrypoint):
         """Dispatch a paper-only cycle using the entrypoint's verified bindings."""
         # Scheduled handlers receive their bindings explicitly; use that
         # documented environment object rather than relying on entrypoint state.
-        runtime_env = env
+        candidates = (("env", env), ("self.env", self.env), ("ctx", ctx))
+        binding_status = {
+            name: {
+                "database": getattr(candidate, "DB", None) is not None,
+                "github_token": bool(getattr(candidate, "GITHUB_ACTIONS_TOKEN", "")),
+                "type": type(candidate).__name__,
+            }
+            for name, candidate in candidates
+        }
+        runtime_env = next(
+            (
+                candidate
+                for _, candidate in candidates
+                if getattr(candidate, "DB", None) is not None
+                and bool(getattr(candidate, "GITHUB_ACTIONS_TOKEN", ""))
+            ),
+            env,
+        )
         cron = str(getattr(controller, "cron", "unknown"))
         scheduled_time_ms = getattr(controller, "scheduledTime", None)
         audit = {"cron": cron, "scheduled_time_ms": scheduled_time_ms}
@@ -99,6 +116,7 @@ class Default(WorkerEntrypoint):
             "CRON_HANDLER_ENTERED: "
             f"database_binding={database is not None}; "
             f"github_token_binding={github_token_present}; "
+            f"argument_bindings={binding_status}; "
             f"cron={cron}"
         )
         await _record_cron_event(database, "cron_started", audit)
