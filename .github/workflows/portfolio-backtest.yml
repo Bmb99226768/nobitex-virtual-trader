@@ -1,0 +1,67 @@
+name: Nobitex Shared-Capital Portfolio Backtest
+
+on:
+  push:
+    branches:
+      - feature/analysis-engine-port
+    paths:
+      - "research/portfolio_backtest.py"
+      - "research/run_portfolio_backtest.py"
+      - "research/strategy_adapter.py"
+      - "tests/test_portfolio_backtest.py"
+      - ".github/workflows/portfolio-backtest.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nobitex-shared-capital-backtest
+  cancel-in-progress: false
+
+jobs:
+  portfolio-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout development branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/analysis-engine-port
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project
+        run: python -m pip install -e .
+
+      - name: Run portfolio replay unit tests
+        run: |
+          python -m unittest discover -s tests -p 'test_portfolio_backtest.py'
+          python -m unittest discover -s tests -p 'test_backtest.py'
+          python -m unittest discover -s tests -p 'test_strategy_adapter.py'
+
+      - name: Download historical research sample
+        uses: actions/download-artifact@v4
+        with:
+          name: nobitex-limited-history-sample
+          path: data
+          run-id: 48965120719
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run three shared-capital portfolio scenarios
+        run: |
+          python -m research.run_portfolio_backtest \
+            --input data/limited-history-sample.json \
+            --output portfolio-backtest.json
+
+      - name: Upload portfolio report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nobitex-shared-capital-portfolio-backtest
+          path: portfolio-backtest.json
+          if-no-files-found: warn
+          retention-days: 14
