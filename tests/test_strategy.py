@@ -28,6 +28,35 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(result["stage"], "entry_candidate")
         self.assertFalse(result["entry_authorized"])
 
+
+    def test_short_timeframe_correction_is_watch_not_hard_rejection(self):
+        analysis = snapshot()
+        analysis["timeframes"]["15m"] = frame("downtrend")
+        result = score_opportunity(
+            symbol="BTCIRT", price_toman=50000, day_change_percent=3,
+            analysis=analysis, order_book={"spread_percent": 0.3})
+        self.assertEqual(result["stage"], "watch")
+        self.assertNotIn("blocks", result)
+        self.assertFalse(result["entry_authorized"])
+
+    def test_mixed_15m_structure_can_confirm_when_other_gates_pass(self):
+        analysis = snapshot()
+        analysis["timeframes"]["15m"] = frame("mixed")
+        result = score_opportunity(
+            symbol="BTCIRT", price_toman=50000, day_change_percent=3,
+            analysis=analysis, order_book={"spread_percent": 0.3})
+        self.assertEqual(result["stage"], "entry_candidate")
+        self.assertFalse(result["entry_authorized"])
+
+    def test_higher_timeframe_downtrend_remains_a_hard_block(self):
+        analysis = snapshot()
+        analysis["timeframes"]["1h"] = frame("downtrend")
+        result = score_opportunity(
+            symbol="BTCIRT", price_toman=50000, day_change_percent=3,
+            analysis=analysis, order_book={"spread_percent": 0.3})
+        self.assertEqual(result["stage"], "rejected")
+        self.assertTrue(any("۱ساعت" in item for item in result["blocks"]))
+
     def test_early_wave_without_buy_confirmation_stays_watch(self):
         result = score_opportunity(
             symbol="BTCIRT", price_toman=50000, day_change_percent=3,
