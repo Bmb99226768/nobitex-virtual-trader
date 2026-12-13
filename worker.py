@@ -86,16 +86,26 @@ async def _record_cron_event(database, event_type: str, payload: dict) -> bool:
 
 class Default(WorkerEntrypoint):
     async def scheduled(self, controller, env, ctx):
-        """Dispatch a paper-only cycle and persist an audit event for every Cron run."""
+        """Dispatch a paper-only cycle using the entrypoint's verified bindings."""
+        runtime_env = self.env
         cron = str(getattr(controller, "cron", "unknown"))
         scheduled_time_ms = getattr(controller, "scheduledTime", None)
         audit = {"cron": cron, "scheduled_time_ms": scheduled_time_ms}
-        database = getattr(env, "DB", None)
+        database = getattr(runtime_env, "DB", None)
+        github_token_present = bool(getattr(runtime_env, "GITHUB_ACTIONS_TOKEN", ""))
+        print(
+            "CRON_HANDLER_ENTERED: "
+            f"database_binding={database is not None}; "
+            f"github_token_binding={github_token_present}; "
+            f"cron={cron}"
+        )
         await _record_cron_event(database, "cron_started", audit)
         try:
-            await _dispatch_paper_cycle(env, f"cron:{cron}")
+            await _dispatch_paper_cycle(runtime_env, f"cron:{cron}")
             await _record_cron_event(database, "cron_dispatch_succeeded", audit)
+            print("CRON_DISPATCH_COMPLETED")
         except Exception as exc:
+            print(f"CRON_DISPATCH_FAILED: {type(exc).__name__}: {str(exc)[:300]}")
             await _record_cron_event(
                 database,
                 "cron_dispatch_failed",
