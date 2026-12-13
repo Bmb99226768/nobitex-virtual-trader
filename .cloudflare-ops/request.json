@@ -1,8 +1,9 @@
 {
-  "request_id": "verify-cron-after-1320z-2026-12-13",
+  "request_id": "preflight-scheduled-analytics-2026-12-13",
   "operations": [
     "worker_schedules",
     "worker_deployments",
-    "worker_cron_status"
+    "worker_cron_status",
+    "worker_scheduled_invocations"
   ]
 }
