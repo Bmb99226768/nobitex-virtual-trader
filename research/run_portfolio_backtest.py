@@ -23,9 +23,21 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input",type=Path,required=True)
     parser.add_argument("--output",type=Path,default=Path("portfolio-backtest.json"))
+    parser.add_argument(
+        "--max-5m-candles", type=int, default=1000,
+        help="Use only the latest N 5m candles per market to bound replay cost",
+    )
     args=parser.parse_args()
+    if args.max_5m_candles < 60:
+        parser.error("--max-5m-candles must be at least 60")
     source=json.loads(args.input.read_text(encoding="utf-8"))
     markets=source.get("markets") or {}
+    for bundle in markets.values():
+        frames=bundle.get("timeframes") or {}
+        frame=frames.get("5m") or frames.get("5") or {}
+        candles=frame.get("candles") or []
+        if len(candles) > args.max_5m_candles:
+            frame["candles"]=candles[-args.max_5m_candles:]
     reports=[]
     for name,spread,slippage in SCENARIOS:
         report=replay_portfolio(markets,signal_fn_factory=factory_for(spread),
@@ -34,9 +46,16 @@ def main():
         report["assumed_spread_percent_for_entry_gate"]=spread
         reports.append(report)
     output={"metadata":source.get("metadata") or {},"report_type":"three_scenario_shared_capital_portfolio_backtest",
-            "source_markets":len(markets),"portfolio_backtest":True,"scenarios":reports}
+            "source_markets":len(markets),"portfolio_backtest":True,
+            "backtest_parameters":{
+                "max_5m_candles_per_market":args.max_5m_candles,
+                "signal_scan_interval_seconds":900,
+                "protective_stop_check_interval_seconds":300,
+                "real_orders_submitted":0,
+            },"scenarios":reports}
     args.output.write_text(json.dumps(output,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps({"output":str(args.output),"source_markets":len(markets),
+        "backtest_parameters":output["backtest_parameters"],
         "scenarios":[{"name":r["scenario"],"trades":r["trade_count"],
         "net_return_percent":round(r["net_return_percent"],4),
         "max_drawdown_percent":round(r["max_drawdown_percent"],4),
