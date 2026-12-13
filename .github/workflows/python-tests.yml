@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/analysis-engine-port
+      - experiment/strict-wave-quality-gates
   pull_request:
     branches:
       - feature/analysis-engine-port
@@ -18,8 +19,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: feature/analysis-engine-port
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
