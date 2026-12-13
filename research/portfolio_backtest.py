@@ -97,8 +97,56 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
     trades, events, curve = [], [], []
     fees_total, decisions, max_open = 0.0, 0, 0
     rejected = defaultdict(int)
+    signal_diagnostics = {
+        "actions": defaultdict(int),
+        "setup_stages": defaultdict(int),
+        "opportunity_stages": defaultdict(int),
+        "analysis_statuses": defaultdict(int),
+        "timeframe_statuses": {},
+        "explosive_opportunity_stages": defaultdict(int),
+        "fast_momentum_stages": defaultdict(int),
+        "opportunity_blocks": defaultdict(int),
+        "opportunity_reasons": defaultdict(int),
+        "setup_reasons": defaultdict(int),
+        "signal_evaluation_errors": defaultdict(int),
+        "buy_signals": 0,
+    }
     last_prices = {}
     slip = cfg.slippage_bps / 10000
+
+    def _record_signal_diagnostics(decision):
+        if not isinstance(decision, Mapping):
+            signal_diagnostics["actions"]["invalid_decision"] += 1
+            return
+        action = str(decision.get("action", "hold")).lower()
+        signal_diagnostics["actions"][action] += 1
+        if action == "buy":
+            signal_diagnostics["buy_signals"] += 1
+        for field, counter in (
+            ("setup_stage", "setup_stages"),
+            ("opportunity_stage", "opportunity_stages"),
+            ("analysis_status", "analysis_statuses"),
+            ("explosive_opportunity_stage", "explosive_opportunity_stages"),
+            ("fast_momentum_stage", "fast_momentum_stages"),
+        ):
+            value = decision.get(field)
+            signal_diagnostics[counter][str(value if value is not None else "unknown")] += 1
+        statuses = decision.get("timeframe_statuses") or {}
+        if isinstance(statuses, Mapping):
+            for timeframe, status in statuses.items():
+                counter = signal_diagnostics["timeframe_statuses"].setdefault(
+                    str(timeframe), defaultdict(int)
+                )
+                counter[str(status if status is not None else "unknown")] += 1
+        for field, counter_name in (
+            ("opportunity_blocks", "opportunity_blocks"),
+            ("opportunity_reasons", "opportunity_reasons"),
+            ("setup_reasons", "setup_reasons"),
+        ):
+            values = decision.get(field) or []
+            if isinstance(values, (list, tuple, set)):
+                for value in values:
+                    signal_diagnostics[counter_name][str(value)] += 1
 
     def close(symbol, raw_price, timestamp, reason):
         nonlocal cash, fees_total
@@ -208,8 +256,9 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
                 new_ctx = _risk_context(decision)
                 if new_ctx:
                     p["atr"], _, p["swing"] = new_ctx
-            except Exception:
+            except Exception as exc:
                 rejected["position_signal_error"] += 1
+                signal_diagnostics["signal_evaluation_errors"][type(exc).__name__] += 1
 
         for symbol,(_,bar) in current.items():
             last_prices[symbol] = bar["close"]
@@ -224,10 +273,12 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
             try:
                 decision = callbacks[symbol](symbol, data[symbol][:i+1], bar)
                 decisions += 1
-                if str(decision.get("action","hold")).lower() == "buy":
+                _record_signal_diagnostics(decision)
+                if isinstance(decision, Mapping) and str(decision.get("action","hold")).lower() == "buy":
                     pending[symbol] = dict(decision, signal_time=int(ts))
-            except Exception:
+            except Exception as exc:
                 rejected["signal_evaluation_error"] += 1
+                signal_diagnostics["signal_evaluation_errors"][type(exc).__name__] += 1
 
     for symbol in list(positions):
         close(symbol, data[symbol][-1]["close"], data[symbol][-1]["time"], "end_of_data_liquidation")
@@ -253,7 +304,26 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
         "decisions_evaluated":decisions,"markets_replayed":len(data),
         "candles_replayed":sum(map(len,data.values())),
         "max_simultaneous_positions":max_open,"open_positions_at_end":0,
-        "rejected_entries":dict(rejected),"trades":trades,"events":events,"equity_curve":curve,
+        "rejected_entries":dict(rejected),
+        "signal_diagnostics": {
+            "evaluated_signals": decisions,
+            "buy_signals": signal_diagnostics["buy_signals"],
+            "actions": dict(signal_diagnostics["actions"]),
+            "setup_stages": dict(signal_diagnostics["setup_stages"]),
+            "opportunity_stages": dict(signal_diagnostics["opportunity_stages"]),
+            "analysis_statuses": dict(signal_diagnostics["analysis_statuses"]),
+            "timeframe_statuses": {
+                timeframe: dict(counts)
+                for timeframe, counts in signal_diagnostics["timeframe_statuses"].items()
+            },
+            "explosive_opportunity_stages": dict(signal_diagnostics["explosive_opportunity_stages"]),
+            "fast_momentum_stages": dict(signal_diagnostics["fast_momentum_stages"]),
+            "opportunity_blocks": dict(signal_diagnostics["opportunity_blocks"]),
+            "opportunity_reasons": dict(signal_diagnostics["opportunity_reasons"]),
+            "setup_reasons": dict(signal_diagnostics["setup_reasons"]),
+            "signal_evaluation_errors": dict(signal_diagnostics["signal_evaluation_errors"]),
+        },
+        "trades":trades,"events":events,"equity_curve":curve,
         "assumptions":{
             "fee_rate_each_side":cfg.fee_rate,"slippage_bps_each_side":cfg.slippage_bps,
             "risk_percent_per_trade_of_initial_capital":cfg.risk_percent_per_trade,
