@@ -160,7 +160,7 @@ def replay_portfolio(markets: Mapping[str, Mapping], *, signal_fn_factory: Calla
                     atr_multiple=cfg.initial_stop_atr_multiple,
                     support_buffer_atr=cfg.support_buffer_atr)
                 risk_budget = cfg.initial_cash * cfg.risk_percent_per_trade / 100
-                allocation = min(cfg.initial_cash * cfg.max_position_fraction, cash)
+                allocation = min(cfg.initial_cash * cfg.max_position_fraction, cash * (1 - 1e-9))
                 sizing = calculate_position_size(
                     entry_price=raw_entry, stop_price=stop, risk_budget=risk_budget,
                     max_position_value=allocation, buy_fee_rate=cfg.fee_rate,
