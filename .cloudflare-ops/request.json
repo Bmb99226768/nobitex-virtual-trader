@@ -1,5 +1,5 @@
 {
-  "request_id": "initial-audit-2026-12-13",
+  "request_id": "bridge-v2-readonly-validation-2026-12-13",
   "operations": [
     "verify_token",
     "list_workers",
