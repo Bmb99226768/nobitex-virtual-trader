@@ -1,8 +1,7 @@
 {
-  "request_id": "inspect-runtime-events-2026-12-13",
+  "request_id": "deploy-cron-diagnostics-self-env-2026-12-13",
   "operations": [
-    "d1_cron_audit",
-    "worker_settings",
+    "deploy_worker",
     "worker_schedules"
   ]
 }
