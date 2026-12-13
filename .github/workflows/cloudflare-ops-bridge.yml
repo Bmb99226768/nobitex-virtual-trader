@@ -87,6 +87,7 @@ jobs:
               "d1_row_counts",
               "d1_ledger_details",
               "d1_cron_audit",
+              "d1_alerted_market_candles",
               "dispatch_paper_cycle_test",
               "worker_cron_status",
               "worker_scheduled_invocations",
