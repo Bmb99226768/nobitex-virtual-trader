@@ -241,6 +241,15 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         else:
             failed += 1
 
+    # Mark the portfolio against the latest scanned prices so every cycle
+    # reports cash, realized/unrealized PnL and total equity.
+    mark_prices = {
+        str(row.get("symbol", "")).upper(): row.get("price_toman")
+        for row in scan.get("results", [])
+        if row.get("symbol") and row.get("price_toman") is not None
+    }
+    portfolio = broker.mark_to_market(mark_prices)
+
     # Send a compact cycle summary after durable state is committed.
     open_lines = []
     for symbol, position in broker.positions.items():
@@ -260,6 +269,10 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         + f"زمان اسکن: {scan_elapsed_seconds} ثانیه\n"
         + f"هشدارهای شناسایی‌شده: {len(scan['alerts'])}\n"
         f"سفارش‌های مجازی اجراشده: {execution['paper_orders_executed']}\n"
+        f"وجه نقد مجازی: {float(portfolio['cash_toman']):,.0f} تومان\n"
+        f"سود/زیان تحقق‌یافته: {float(portfolio['realized_pnl_toman']):+,.0f} تومان\n"
+        f"سود/زیان باز (برآوردی): {float(portfolio['unrealized_pnl_toman']):+,.0f} تومان\n"
+        f"ارزش کل پرتفوی: {float(portfolio['equity_toman']):,.0f} تومان\n"
         f"موقعیت‌های باز: {len(broker.positions)} از {broker.max_positions}\n"
         + ("موقعیت‌ها:\n" + "\n".join(open_lines) if open_lines else "موقعیت بازی وجود ندارد.")
         + "\nهیچ سفارش واقعی به نوبیتکس ارسال نشده است."
@@ -297,6 +310,8 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "alerts_failed": failed,
         "paper_orders_executed": execution["paper_orders_executed"],
         "paper_open_positions": execution["open_positions"],
+        "paper_portfolio": portfolio,
+        "paper_closed_trades": broker.closed_trades,
         "paper_actions": execution["actions"],
         "paper_execution_errors": execution["errors"],
         "risk_percent_per_trade": execution["risk_percent_per_trade"],
