@@ -1,0 +1,55 @@
+name: Experimental Nobitex Paper Trader Cycle
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch_size:
+        description: "Eligible IRT markets to scan"
+        required: true
+        default: "162"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-experimental-paper-trader
+  cancel-in-progress: false
+
+jobs:
+  paper-cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_STATE_URL: ${{ secrets.EXPERIMENT_CLOUDFLARE_STATE_URL }}
+      CLOUDFLARE_STATE_TOKEN: ${{ secrets.EXPERIMENT_CLOUDFLARE_STATE_TOKEN }}
+      BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
+      BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
+      SCAN_BATCH_SIZE: ${{ inputs.batch_size || '162' }}
+      NOBITEX_REQUEST_DELAY_SECONDS: "0.75"
+    steps:
+      - name: Checkout experimental logic only
+        uses: actions/checkout@v4
+        with:
+          ref: experiment/entry-quality-v2
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate isolated experiment state bridge
+        run: |
+          test -n "$CLOUDFLARE_STATE_URL"
+          test -n "$CLOUDFLARE_STATE_TOKEN"
+          case "$CLOUDFLARE_STATE_URL" in https://*) ;; *) exit 1 ;; esac
+      - name: Run complete paper trading cycle
+        run: |
+          set -o pipefail
+          python -m runtime.github_actions_runner 2>&1 | tee experimental-paper-cycle.log
+      - name: Preserve cycle diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experimental-paper-cycle-${{ github.run_id }}
+          path: experimental-paper-cycle.log
+          if-no-files-found: warn
+          retention-days: 14
