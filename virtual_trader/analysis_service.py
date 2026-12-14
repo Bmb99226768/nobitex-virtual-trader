@@ -79,14 +79,23 @@ def analyze_market_snapshot(
     )
     long_wave = analyze_long_term_wave(rows_1h)
     explosive = assess_explosive_entry(rows_5m, order_book)
-    explosive_opportunity = score_explosive_opportunity(
-        symbol=symbol, price_toman=live_price,
-        day_change_percent=day_change_percent,
-        explosive_assessment=explosive, order_book=order_book,
-    ) if symbol is not None and live_price is not None and day_change_percent is not None else {
-        "stage": "watch", "entry_authorized": False,
-        "reasons": ["قیمت زنده و تغییر روزانه برای ارزیابی فرصت انفجاری لازم است"],
-    }
+    if symbol is not None and live_price is not None:
+        # Missing 24h change must not overwrite the engine's quiet or
+        # insufficient-data classification with a generic WATCH state.
+        explosive_opportunity = score_explosive_opportunity(
+            symbol=symbol, price_toman=live_price,
+            day_change_percent=day_change_percent,
+            explosive_assessment=explosive, order_book=order_book,
+        )
+    else:
+        stage = explosive.get("stage")
+        preserved_stage = stage if stage in ("quiet", "insufficient_data", "late_move") else "watch"
+        explosive_opportunity = {
+            "stage": preserved_stage, "entry_authorized": False,
+            "reasons": explosive.get("reasons") or [
+                "قیمت زنده و نماد برای ارزیابی فرصت انفجاری لازم است"
+            ],
+        }
 
     setup = evaluate_early_setup(
         five,
