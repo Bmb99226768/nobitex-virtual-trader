@@ -74,6 +74,22 @@ class ExplosiveEntryTests(unittest.TestCase):
         result = assess_explosive_entry(candles(), book(spread=2.5))
         self.assertEqual(result["stage"], "watch")
 
+    def test_flat_market_is_quiet_not_watch(self):
+        rows = candles(80, impulse=False, volume_spike=False)
+        # Replace the rising baseline with a flat, low-volume market.
+        for i, row in enumerate(rows):
+            row.update({
+                "open": 100.0, "high": 100.1, "low": 99.9,
+                "close": 100.0, "volume": 100.0,
+            })
+        result = assess_explosive_entry(rows, book(imbalance=1.0))
+        self.assertEqual(result["stage"], "quiet")
+        self.assertFalse(result["entry_authorized"])
+
+    def test_insufficient_data_is_not_watch(self):
+        result = assess_explosive_entry(candles(30), book())
+        self.assertEqual(result["stage"], "insufficient_data")
+
     def test_requires_contiguous_candles(self):
         rows = candles()
         rows[-2]["time"] -= 60
