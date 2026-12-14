@@ -211,6 +211,7 @@ def execute_paper_cycle(
                             "reason": "داده ATR یا حمایت معتبر نیست"})
             continue
         try:
+            previous_stop = float(broker.positions[symbol].stop_price or 0)
             result = supervise_position(
                 broker, symbol,
                 current_price=float(row["price_toman"]),
@@ -219,8 +220,12 @@ def execute_paper_cycle(
                 config=manager_config,
             )
             action_record = {"symbol": symbol, "action": result["status"],
+                             "previous_stop_price": previous_stop or None,
                              "stop_price": result.get("stop_price"),
                              "exit_order": result.get("exit_order")}
+            if (result["status"] == "holding" and result.get("stop_price") is not None
+                    and float(result["stop_price"]) > previous_stop > 0):
+                action_record["stop_raised"] = True
             # Run the dedicated explosive exit policy only for positions
             # originally opened under that strategy.
             position = broker.positions.get(symbol)
@@ -389,6 +394,9 @@ def execute_paper_cycle(
                     ),
                 },
                 "strategy": "explosive" if explosive.get("stage") == "explosive_entry_candidate" else "ordinary",
+                "entry_stage": ordinary.get("stage"),
+                "entry_score": ordinary.get("score"),
+                "entry_reason": ordinary.get("reason") or ordinary.get("summary"),
             })
         except Exception as exc:
             errors.append({"symbol": symbol, "stage": "entry",
