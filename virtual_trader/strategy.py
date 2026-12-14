@@ -134,6 +134,16 @@ def score_explosive_opportunity(
         return {"stage": "watch", "reasons": ["درصد تغییر روزانه معتبر نیست"],
                 "entry_authorized": False}
     stage = (explosive_assessment or {}).get("stage")
+    if stage in ("insufficient_data", "quiet"):
+        return {
+            "stage": stage,
+            "score": (explosive_assessment or {}).get("score", 0),
+            "reasons": (explosive_assessment or {}).get("reasons") or [
+                "داده کافی نیست" if stage == "insufficient_data"
+                else "شواهد موج انفجاری کافی نیست"
+            ],
+            "entry_authorized": False,
+        }
     if stage == "late_move":
         return {"stage": "rejected", "reasons": ["موج در بازه کوتاه بیش از حد گسترش یافته؛ تعقیب قیمت ممنوع"],
                 "entry_authorized": False}
