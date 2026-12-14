@@ -197,15 +197,25 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
         # must be quiet, not automatically promoted to WATCH. Require at least
         # two independent clues and at least one price/structure/volume-demand
         # clue; order-book imbalance alone is not enough.
+        # Count independent evidence families, not correlated indicators:
+        # price/structure, volume/demand, and order-book pressure.
+        price_structure_evidence = bool(
+            price_impulse or breakout or (
+                returns["5m"] is not None and returns["10m"] is not None
+                and returns["5m"] > 0
+                and returns["5m"] > returns["10m"] / 2
+            )
+        )
+        volume_evidence = bool(
+            (rvol is not None and rvol >= config.min_relative_volume)
+            or base["volume_demand_confirmed"]
+        )
+        orderbook_evidence = bool(
+            imbalance is not None
+            and imbalance >= config.min_orderbook_imbalance
+        )
         watch_evidence = sum((
-            bool(price_impulse),
-            bool(rvol is not None and rvol >= config.min_relative_volume),
-            bool(base["volume_demand_confirmed"]),
-            bool(breakout),
-            bool(imbalance is not None and imbalance >= config.min_orderbook_imbalance),
-            bool(returns["5m"] is not None and returns["10m"] is not None
-                 and returns["5m"] > 0
-                 and returns["5m"] > returns["10m"] / 2),
+            price_structure_evidence, volume_evidence, orderbook_evidence,
         ))
         reasons = []
         if not enough:
@@ -215,7 +225,7 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
         if not spread_ok:
             reasons.append("اسپرد دفتر سفارش نامعتبر یا بیش از حد مجاز است")
         if watch_evidence >= 2 and (
-            price_impulse or breakout or base["volume_demand_confirmed"]
+            price_structure_evidence or volume_evidence
         ):
             base.update(stage="watch", reasons=reasons)
         else:
