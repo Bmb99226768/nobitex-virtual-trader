@@ -59,14 +59,14 @@ class AnalysisServiceTests(unittest.TestCase):
         flat = make_candles(250, 300, growth=0.0)
         for row in flat:
             row.update({
-                "open": 100.0, "high": 100.1, "low": 99.9,
-                "close": 100.0, "volume": 100.0,
+                "open": 50000.0, "high": 50050.0, "low": 49950.0,
+                "close": 50000.0, "volume": 100.0,
             })
         result = analyze_market_snapshot(
             candles_5m=flat,
             candles_1h=make_candles(120, 3600),
             candles_4h=make_candles(80, 14400),
-            live_price=100.0,
+            live_price=50000.0,
             symbol="TESTIRT",
             day_change_percent=None,
         )
