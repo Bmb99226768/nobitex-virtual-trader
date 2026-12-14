@@ -55,6 +55,25 @@ class AnalysisServiceTests(unittest.TestCase):
         self.assertIn("24h",result["long_wave"]["windows"])
         self.assertFalse(result["order_authorized"])
 
+    def test_quiet_explosive_state_survives_missing_daily_change(self):
+        flat = make_candles(250, 300, growth=0.0)
+        for row in flat:
+            row.update({
+                "open": 100.0, "high": 100.1, "low": 99.9,
+                "close": 100.0, "volume": 100.0,
+            })
+        result = analyze_market_snapshot(
+            candles_5m=flat,
+            candles_1h=make_candles(120, 3600),
+            candles_4h=make_candles(80, 14400),
+            live_price=100.0,
+            symbol="TESTIRT",
+            day_change_percent=None,
+        )
+        self.assertEqual(result["explosive_momentum"]["stage"], "quiet")
+        self.assertEqual(result["explosive_opportunity"]["stage"], "quiet")
+        self.assertFalse(result["explosive_opportunity"]["entry_authorized"])
+
     def test_incomplete_15m_data_is_not_silently_filled(self):
         five=make_candles(250,300)
         five.pop(80)
