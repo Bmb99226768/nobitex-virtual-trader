@@ -60,6 +60,16 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(result["stage"], "explosive_entry_candidate")
         self.assertFalse(result["entry_authorized"])
 
+    def test_quiet_and_insufficient_explosive_states_are_preserved(self):
+        for stage in ("quiet", "insufficient_data"):
+            result = score_explosive_opportunity(
+                symbol="BTCIRT", price_toman=50000, day_change_percent=0,
+                explosive_assessment={"stage": stage, "reasons": ["test"]},
+                order_book={"spread_percent": 0.3},
+            )
+            self.assertEqual(result["stage"], stage)
+            self.assertFalse(result["entry_authorized"])
+
     def test_late_explosive_move_is_rejected_even_with_daily_change(self):
         result = score_explosive_opportunity(
             symbol="PONSIRT", price_toman=25000, day_change_percent=48,
