@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "nobitex-virtual-trader",
+  "name": "nobitex-virtual-trader-experiment",
   "main": "worker.py",
   "compatibility_date": "2026-12-09",
   "compatibility_flags": [
@@ -9,8 +9,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "nobitex-virtual-history",
-      "database_id": "433ff641-b5a5-4477-8da4-d57a7c003b0d",
+      "database_name": "nobitex-virtual-paper-experiment",
+      "database_id": "5990a1f2-d7d4-4d16-8ab4-2afd6d0d014d",
       "migrations_dir": "migrations"
     }
   ],
