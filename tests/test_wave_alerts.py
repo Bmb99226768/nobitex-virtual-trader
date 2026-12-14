@@ -197,7 +197,7 @@ class WaveAlertTests(unittest.TestCase):
         self.assertIsNone(result["alert"])
         self.assertFalse(result["state"].get("active", False))
         self.assertIn(
-            "قدرت حرکت چندساعته به حداقل لازم نرسیده است",
+            "افت خالص ۶ ساعت اخیر نشان‌دهنده ریسک بالای برگشت است",
             result["state"]["last_quality_rejections"],
         )
 
