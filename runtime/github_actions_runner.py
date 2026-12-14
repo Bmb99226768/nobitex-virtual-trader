@@ -99,8 +99,8 @@ def _send_bale(message, *, token, chat_id, timeout=15):
 
 
 
-def _paper_trade_messages(actions):
-    """Build Bale notifications only for simulated buy/sell fills."""
+def _paper_trade_messages(actions, broker=None):
+    """Build auditable Bale notifications for simulated fills and stop changes."""
     messages = []
     for item in actions or []:
         if not isinstance(item, dict):
@@ -108,38 +108,61 @@ def _paper_trade_messages(actions):
         symbol = str(item.get("symbol") or "نامشخص")
         action = str(item.get("action") or "")
         if action.startswith("buy_"):
-            side = "خرید مجازی"
-            order_status = action.removeprefix("buy_")
-            qty = item.get("quantity")
-            price = item.get("average_fill_price")
+            room = item.get("reward_room") or {}
             stop = item.get("stop_price")
-            message = (
-                f"🟢 {side} انجام شد — {symbol}\n"
-                f"وضعیت سفارش: {order_status}\n"
-                f"مقدار پرشده: {qty}\n"
-                f"میانگین قیمت اجرا: {price} تومان\n"
-                f"حد ضرر اولیه: {stop} تومان\n"
-                "این معامله کاملاً مجازی است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
-            )
-            messages.append({"symbol": symbol, "message": message})
+            details = [
+                f"وضعیت سفارش: {action.removeprefix('buy_')}",
+                f"مقدار پرشده: {item.get('quantity')}",
+                f"میانگین قیمت اجرا: {item.get('average_fill_price')} تومان",
+                f"حد ضرر اولیه: {stop} تومان",
+                f"ریسک بودجه‌ای معامله: {item.get('risk_budget_toman')} تومان",
+                f"زیان برآوردی تا حد ضرر: {item.get('estimated_loss_toman')} تومان",
+                f"ارزش موقعیت: {item.get('position_value_toman')} تومان",
+                f"فضای سود خالص تخمینی: {room.get('net_room_percent', 'نامشخص')}٪",
+                f"نسبت سود به ریسک: {room.get('reward_risk_ratio', 'نامشخص')}",
+                f"دلیل/مرحله ورود: {item.get('entry_reason') or item.get('entry_stage') or 'تأیید فیلترهای ورود'}",
+                f"استراتژی: {item.get('strategy', 'ordinary')}",
+            ]
+            messages.append({"symbol": symbol, "message":
+                "🟢 خرید مجازی انجام شد — " + symbol + "\n" +
+                "\n".join(details) +
+                "\nاین معامله کاملاً مجازی است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."})
         elif action == "exit_submitted":
             order = item.get("exit_order") or {}
             filled = order.get("filled_quantity")
             if not filled or float(filled) <= 0:
                 continue
-            status = str(order.get("status") or "نامشخص")
-            price = order.get("average_fill_price")
-            message = (
+            pnl = None
+            pnl_percent = None
+            if broker is not None:
+                position = broker.positions.get(symbol)
+                if position is not None:
+                    pnl = float(position.realized_pnl_accumulated)
+                    basis = float(position.trade_entry_cost or 0)
+                    pnl_percent = pnl / basis * 100 if basis else None
+                else:
+                    closed = next((trade for trade in reversed(broker.closed_trades)
+                                   if trade.get("symbol") == symbol), None)
+                    if closed:
+                        pnl = float(closed.get("realized_pnl_toman", 0))
+                        basis = float(closed.get("allocated_entry_cost_toman", 0))
+                        pnl_percent = pnl / basis * 100 if basis else None
+            pnl_text = "در انتظار تکمیل محاسبه" if pnl is None else f"{pnl:,.0f} تومان ({pnl_percent:+.2f}٪)"
+            messages.append({"symbol": symbol, "message":
                 f"🔴 فروش مجازی انجام شد — {symbol}\n"
-                f"وضعیت سفارش: {status}\n"
+                f"وضعیت سفارش: {order.get('status', 'نامشخص')}\n"
                 f"مقدار فروخته‌شده: {filled}\n"
-                f"میانگین قیمت اجرا: {price} تومان\n"
-                f"حد ضرر ثبت‌شده: {item.get('stop_price')} تومان\n"
-                "این خروج شبیه‌سازی شده است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
-            )
-            messages.append({"symbol": symbol, "message": message})
+                f"میانگین قیمت اجرا: {order.get('average_fill_price')} تومان\n"
+                f"حد ضرر هنگام خروج: {item.get('stop_price')} تومان\n"
+                f"سود/زیان تحقق‌یافته تا این لحظه: {pnl_text}\n"
+                "این خروج شبیه‌سازی شده است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."})
+        elif item.get("stop_raised"):
+            messages.append({"symbol": symbol, "message":
+                f"🛡 حد ضرر مجازی افزایش یافت — {symbol}\n"
+                f"حد قبلی: {item.get('previous_stop_price')} تومان\n"
+                f"حد جدید: {item.get('stop_price')} تومان\n"
+                "حد ضرر فقط در جهت محافظت از سرمایه بالا می‌رود."})
     return messages
-
 
 def build_state_payload(state, scan_result, timestamp, broker_snapshot=None):
     return {
@@ -196,31 +219,10 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         broker, scan, timestamp=timestamp,
         config=paper_config or PaperExecutionConfig(),
     )
-    # Deliver alerts before committing their cooldown state. If delivery fails,
-    # restore that symbol's previous state so the next cycle can retry it.
+    # This private virtual trader reports confirmed paper fills only.
+    # Generic early-wave alerts are intentionally not sent from this runner.
     sent = 0
     failed = 0
-    retry_symbols = set()
-    # Wave alerts are sent before commit so failed delivery can roll back
-    # their cooldown state. Trade-fill notifications wait until the broker
-    # snapshot is durably committed, preventing phantom buy/sell messages.
-    for event in scan["alerts"]:
-        message = event.get("message") or ""
-        if not message:
-            continue
-        result = bale_sender(message, token=bale_token, chat_id=bale_chat_id)
-        if result.get("sent"):
-            sent += 1
-        else:
-            failed += 1
-            retry_symbols.add(str(event.get("symbol", "")).upper())
-
-    for symbol in retry_symbols:
-        previous = (state.get("wave_states") or {}).get(symbol)
-        if previous is None:
-            scan["wave_states"].pop(symbol, None)
-        else:
-            scan["wave_states"][symbol] = previous
 
     payload = build_state_payload(state, scan, timestamp, broker.snapshot())
     saved = request_json(f"{base}/internal/state", method="POST",
@@ -229,7 +231,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         raise RunnerError("Cloudflare did not confirm durable state save")
 
     # Notify simulated fills only after their portfolio state is durable.
-    for event in _paper_trade_messages(execution["actions"]):
+    for event in _paper_trade_messages(execution["actions"], broker):
         message = event.get("message") or ""
         if not message:
             continue
