@@ -1,0 +1,50 @@
+name: Explosive Watch Historical Replay
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Completed Collect Full Nobitex Market Historical Research run ID"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout calibrated detector branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/explosive-watch-calibration
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download historical research dataset
+        uses: actions/download-artifact@v4
+        with:
+          name: nobitex-historical-research-sample
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Run no-lookahead explosive watch replay
+        run: |
+          python -m research.explosive_signal_replay \
+            --input research-sample.json \
+            --output explosive-watch-replay.json
+
+      - name: Upload replay report
+        uses: actions/upload-artifact@v4
+        with:
+          name: nobitex-explosive-watch-replay
+          path: explosive-watch-replay.json
+          if-no-files-found: error
+          retention-days: 14
