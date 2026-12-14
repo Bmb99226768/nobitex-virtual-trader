@@ -174,5 +174,33 @@ class WaveAlertTests(unittest.TestCase):
             classify_wave_alert("BTCUSDT", analysis(h1=2.6), now=1000)
 
 
+    def test_reported_atirt_false_alert_is_rejected_with_exact_observed_returns(self):
+        # Regression fixture from the reported alert:
+        # short windows were green and RVOL was 8.74x, while 4h/6h context
+        # remained materially negative. A volume spike must not override trend.
+        fast = {
+            "early_impulse": True,
+            "windows": {
+                "5m": 1.91, "10m": 2.12, "15m": 2.29, "30m": 2.43,
+            },
+            "rvol5m": 8.74,
+            "volume_demand_confirmed": True,
+            "corroboration": ["افزایش حجم"],
+        }
+        snapshot = analysis(
+            price=18745.0,
+            fast=fast,
+            r4=-3.88,
+            r6=-3.43,
+        )
+        result = classify_wave_alert("ATIRT", snapshot, now=1000)
+        self.assertIsNone(result["alert"])
+        self.assertFalse(result["state"].get("active", False))
+        self.assertIn(
+            "قدرت حرکت چندساعته به حداقل لازم نرسیده است",
+            result["state"]["last_quality_rejections"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
