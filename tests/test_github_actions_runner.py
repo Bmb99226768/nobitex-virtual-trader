@@ -193,7 +193,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result["risk_percent_per_trade"], 2.0)
         self.assertEqual(len(saved_payloads), 1)
 
-    def test_failed_bale_alert_restores_previous_wave_state_for_retry(self):
+    def test_runner_does_not_send_generic_wave_alerts(self):
         calls = []
         broker = PaperBroker()
         previous = {"active": False, "last_alert_time": 0}
@@ -204,7 +204,7 @@ class RunnerTests(unittest.TestCase):
             calls.append((method, payload))
             if method == "GET":
                 return state
-            self.assertEqual(payload["wave_states"]["AAAIRT"], previous)
+            self.assertEqual(payload["wave_states"]["AAAIRT"]["active"], True)
             return {"ok": True, "saved": True, "version": 3}
 
         def wave_classifier(symbol, analysis, previous_state=None, *, now):
@@ -218,8 +218,8 @@ class RunnerTests(unittest.TestCase):
             bale_sender=lambda *args, **kwargs: {"sent": False},
             analysis_fn=fake_analysis, wave_classifier=wave_classifier,
         )
-        self.assertEqual(result["alerts_failed"], 1)
-        self.assertEqual(calls[-1][1]["wave_states"]["AAAIRT"], previous)
+        self.assertEqual(result["alerts_failed"], 0)
+        self.assertEqual(calls[-1][1]["wave_states"]["AAAIRT"]["active"], True)
 
     def test_gets_state_scans_and_saves_before_returning(self):
         calls = []
