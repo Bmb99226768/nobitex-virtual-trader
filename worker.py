@@ -37,9 +37,9 @@ async def _dispatch_paper_cycle(env, trigger: str) -> None:
 
     url = (
         "https://api.github.com/repos/Bmb99226768/nobitex-virtual-trader/"
-        "actions/workflows/virtual-trader-cycle.yml/dispatches"
+        "actions/workflows/experimental-paper-trader-cycle.yml/dispatches"
     )
-    payload = {"ref": "main", "inputs": {"batch_size": "162"}}
+    payload = {"ref": "experiment/entry-quality-v2", "inputs": {"batch_size": "162"}}
     response = await fetch(
         url,
         method="POST",
@@ -150,8 +150,8 @@ class Default(WorkerEntrypoint):
                 return _json_response({
                     "ok": True,
                     "dispatched": True,
-                    "workflow": "virtual-trader-cycle.yml",
-                    "ref": "main",
+                    "workflow": "experimental-paper-trader-cycle.yml",
+                    "ref": "experiment/entry-quality-v2",
                     "batch_size": 162,
                     "mode": "paper_only",
                     "trading_enabled": False,
