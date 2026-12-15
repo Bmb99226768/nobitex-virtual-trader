@@ -69,6 +69,7 @@ jobs:
           echo "::add-mask::$INTERNAL_API_TOKEN"
           printf '%s' "$INTERNAL_API_TOKEN" | npx --yes wrangler@4 secret put INTERNAL_API_TOKEN --config wrangler.staging.jsonc
           echo "INTERNAL_API_TOKEN=$INTERNAL_API_TOKEN" >> "$GITHUB_ENV"
+          echo "CLOUDFLARE_STATE_TOKEN=$INTERNAL_API_TOKEN" >> "$GITHUB_ENV"
 
       - name: Run one full-universe paper-trading cycle on staging
         run: uv run python -m runtime.github_actions_runner
