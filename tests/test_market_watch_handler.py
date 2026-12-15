@@ -11,6 +11,7 @@ from virtual_trader.paper_broker import PaperBroker
 def watch_event(now_ms, **overrides):
     event = {
         "type": "market_watch",
+        "sequence": 7,
         "stage": "early_watch",
         "symbol": "AAAIRT",
         "timestampMs": now_ms - 1000,
@@ -113,10 +114,42 @@ class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(saved_payloads), 1)
         self.assertEqual(saved_payloads[0]["expected_version"], 4)
         self.assertEqual(saved_payloads[0]["last_scanned_symbol"], "ZZZIRT")
+        self.assertEqual(saved_payloads[0]["event_type"], "realtime_market_watch")
+        self.assertEqual(
+            saved_payloads[0]["event_metadata"]["stream_event_id"],
+            f"nobitex-realtime:7:AAAIRT:{now * 1000 - 1000}",
+        )
         self.assertEqual(
             [call[0] for call in client.calls],
             ["markets", "candles", "candles", "candles", "book"],
         )
+
+    async def test_duplicate_stream_event_is_ignored_before_state_read(self):
+        class DuplicateDB:
+            def prepare(self, sql):
+                self.sql = sql
+                return self
+
+            def bind(self, event_id):
+                self.event_id = event_id
+                return self
+
+            async def first(self):
+                return {"id": 99}
+
+        async def forbidden_state_reader(database):
+            raise AssertionError("duplicate must be detected before reading portfolio state")
+
+        result = await process_market_watch_event(
+            SimpleNamespace(DB=DuplicateDB()),
+            watch_event(1_800_000_000_000),
+            state_reader=forbidden_state_reader,
+            now=1_800_000_000,
+        )
+        self.assertTrue(result["processed"])
+        self.assertTrue(result["duplicate"])
+        self.assertEqual(result["paper_orders_executed"], 0)
+        self.assertFalse(result["trading_enabled"])
 
     async def test_ignores_market_that_is_no_longer_eligible_without_mutating_state(self):
         now = 1_800_000_000
