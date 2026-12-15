@@ -158,6 +158,15 @@ def execute_paper_cycle(
                             "reason": "داده ATR یا حمایت معتبر نیست"})
             continue
         try:
+            position_before = broker.positions.get(symbol)
+            previous_stop = (
+                str(position_before.stop_price)
+                if position_before is not None and position_before.stop_price is not None
+                else None
+            )
+            previous_trailing_active = bool(
+                position_before.trailing_active if position_before is not None else False
+            )
             result = supervise_position(
                 broker, symbol,
                 current_price=float(row["price_toman"]),
@@ -165,8 +174,29 @@ def execute_paper_cycle(
                 order_book=book, fee_rate=cfg.fee_rate, timestamp=timestamp,
                 config=manager_config,
             )
+            new_stop = result.get("stop_price")
+            stop_update = None
+            if previous_stop is not None and new_stop is not None:
+                old_value, new_value = float(previous_stop), float(new_stop)
+                if new_value > old_value:
+                    improvement_percent = (new_value - old_value) / old_value * 100
+                    trailing_now = bool(
+                        broker.positions.get(symbol).trailing_active
+                        if broker.positions.get(symbol) is not None else False
+                    )
+                    stop_update = {
+                        "previous_stop_price": previous_stop,
+                        "new_stop_price": str(new_stop),
+                        "improvement_percent": round(improvement_percent, 4),
+                        "trailing_active": trailing_now,
+                        "notify": improvement_percent >= 0.5 or (
+                            trailing_now and not previous_trailing_active
+                        ),
+                    }
             action_record = {"symbol": symbol, "action": result["status"],
-                             "stop_price": result.get("stop_price"),
+                             "stop_price": new_stop,
+                             "previous_stop_price": previous_stop,
+                             "stop_update": stop_update,
                              "exit_order": result.get("exit_order")}
             # Run the dedicated explosive exit policy only for positions
             # originally opened under that strategy.
