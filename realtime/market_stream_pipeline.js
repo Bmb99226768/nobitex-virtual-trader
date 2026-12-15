@@ -1,5 +1,5 @@
 import {
-  buildSubscriptionPlan, parseCandle, parseMarketStatsAll, parseTrade,
+  buildSubscriptionPlan, parseCandle, parseMarketStatsAll, parseTrade, toStreamMarketKey,
 } from "./centrifugo_protocol.js";
 
 const TRADE_RETENTION_MS = 10 * 60 * 1000;
@@ -184,7 +184,7 @@ export class MarketStreamPipeline {
   }
 
   _subscribeCandidateCandle(symbol) {
-    const channel = `public:candle-${symbol}-5`;
+    const channel = `public:candle-${toStreamMarketKey(symbol)}-5`;
     if (this.dynamicChannels.has(channel)) return;
     if (this.plan.channels.length + this.dynamicChannels.size >= this.maxChannels) return;
     this.dynamicChannels.add(channel);
