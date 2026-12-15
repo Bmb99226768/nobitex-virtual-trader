@@ -65,17 +65,17 @@ test("extracts publications and deduplicates by Centrifugo offset", () => {
 });
 
 test("keeps all-market discovery and respects the 450-channel cap with rotating overflow", () => {
-  const markets = Array.from({ length: 230 }, (_, i) => ({
+  const markets = Array.from({ length: 500 }, (_, i) => ({
     symbol: `COIN${String(i).padStart(3, "0")}IRT`, eligible: true,
   }));
   const plan = buildSubscriptionPlan(markets, { prioritySymbols: ["COIN229IRT"] });
   assert.equal(plan.channels[0], "public:market-stats-all");
-  assert.equal(plan.channels.length, 449);
-  assert.equal(plan.subscribedSymbols.length, 224);
+  assert.equal(plan.channels.length, 450);
+  assert.equal(plan.subscribedSymbols.length, 449);
   assert.equal(plan.subscribedSymbols[0], "COIN229IRT");
-  assert.equal(plan.deferredSymbols.length, 6);
+  assert.equal(plan.deferredSymbols.length, 51);
   assert.ok(plan.channels.every(channel => channel.startsWith("public:")));
   const rotated = buildSubscriptionPlan(markets, { cursor: plan.nextCursor });
-  assert.equal(rotated.channels.length, 449);
+  assert.equal(rotated.channels.length, 450);
   assert.ok(rotated.subscribedSymbols.includes(plan.deferredSymbols[0]));
 });
