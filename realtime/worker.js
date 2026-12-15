@@ -82,6 +82,11 @@ export class NobitexStreamCoordinator {
         droppedEvents: this.droppedEvents,
       });
     }
+    if (path === "/retry" && request.method === "POST") {
+      const pending = this.events.filter(item => item.delivery_status !== "delivered");
+      for (const item of pending) await this._forwardWatchEvent(item);
+      return json({ ok: true, retried: pending.length, ...this._healthSnapshot() });
+    }
     if (path === "/ack" && request.method === "POST") {
       let body;
       try { body = await request.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
@@ -89,7 +94,9 @@ export class NobitexStreamCoordinator {
       if (!Number.isSafeInteger(through) || through < 0) {
         return json({ ok: false, error: "invalid_sequence" }, 400);
       }
-      this.events = this.events.filter(item => item.sequence > through);
+      this.events = this.events.filter(item =>
+        item.sequence > through || item.delivery_status !== "delivered"
+      );
       await this._persistQueue();
       return json({ ok: true, pendingCount: this.events.length });
     }
@@ -120,7 +127,10 @@ export class NobitexStreamCoordinator {
           catch (error) { this._recordError(error); }
         },
         onEvent: event => {
-          if (event?.type === "market_watch") this._appendWatchEvent(event);
+          if (event?.type === "market_watch") {
+            const queued = this._appendWatchEvent(event);
+            void this._forwardWatchEvent(queued);
+          }
         },
       });
       this.client = new CentrifugoClient({
@@ -176,7 +186,7 @@ export class NobitexStreamCoordinator {
   }
 
   _appendWatchEvent(event) {
-    const item = { sequence: this.nextSequence++, ...event };
+    const item = { sequence: this.nextSequence++, delivery_status: "pending", ...event };
     this.events.push(item);
     if (this.events.length > MAX_QUEUED_WATCH_EVENTS) {
       const excess = this.events.length - MAX_QUEUED_WATCH_EVENTS;
@@ -184,6 +194,55 @@ export class NobitexStreamCoordinator {
       this.droppedEvents += excess;
     }
     void this._persistQueue();
+    return item;
+  }
+
+  async _forwardWatchEvent(item) {
+    const service = this.env.PAPER_ENGINE;
+    const token = String(this.env.STREAM_INTERNAL_TOKEN || "");
+    if (!service || !token) {
+      item.delivery_status = "not_configured";
+      item.delivery_error = "PAPER_ENGINE service binding or STREAM_INTERNAL_TOKEN is missing";
+      await this._persistQueue();
+      return false;
+    }
+    try {
+      const response = await service.fetch(new Request(
+        "https://paper-engine/internal/market-watch",
+        {
+          method: "POST",
+          headers: {
+            "authorization": `Bearer ${token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(item),
+        },
+      ));
+      let payload = {};
+      try { payload = await response.json(); } catch { /* bounded generic failure below */ }
+      if (response.ok && payload?.ok === true) {
+        item.delivery_status = "delivered";
+        item.delivered_at = Date.now();
+        item.delivery_result = {
+          processed: payload.processed === true,
+          reason: payload.reason || null,
+          paper_orders_executed: payload.paper_orders_executed || 0,
+          state_version: payload.state_version || null,
+        };
+        delete item.delivery_error;
+        await this._persistQueue();
+        return true;
+      }
+      item.delivery_status = response.status === 409 ? "pending" : "failed";
+      item.delivery_error = `paper engine returned HTTP ${response.status}`;
+      await this._persistQueue();
+      return false;
+    } catch (error) {
+      item.delivery_status = "pending";
+      item.delivery_error = String(error?.message || error).slice(0, 200);
+      await this._persistQueue();
+      return false;
+    }
   }
 
   async _persistQueue() {
