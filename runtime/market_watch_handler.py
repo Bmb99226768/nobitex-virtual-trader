@@ -200,8 +200,9 @@ async def process_market_watch_event(
     bot_token = str(getattr(env, "BALE_BOT_TOKEN", "") or "")
     chat_id = str(getattr(env, "BALE_CHAT_ID", "") or "")
     messages = [_watch_message(payload, analysis, ordinary, row["explosive_opportunity"])]
-    if wave_result.get("alert", {}).get("message"):
-        messages.append(wave_result["alert"]["message"])
+    wave_alert = wave_result.get("alert") or {}
+    if wave_alert.get("message"):
+        messages.append(wave_alert["message"])
     messages.extend(_fill_messages(execution["actions"]))
     sent, failed = 0, 0
     for message in messages:
