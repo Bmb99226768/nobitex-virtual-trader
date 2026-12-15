@@ -215,7 +215,8 @@ class D1PaperRepository:
     async def save(self, broker: PaperBroker, *, timestamp: int,
                    event_type: str = "paper_state_saved",
                    wave_states: dict[str, dict] | None = None,
-                   last_scanned_symbol: str | None = None) -> int:
+                   last_scanned_symbol: str | None = None,
+                   event_metadata: dict | None = None) -> int:
         if self.version is None:
             raise D1RepositoryError("Call load() before save()")
         expected_version = self.version
