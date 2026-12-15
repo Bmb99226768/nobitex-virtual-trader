@@ -65,8 +65,9 @@ export class CentrifugoClient {
 
   start(initialChannels = ["public:market-stats-all"]) {
     if (!this.stopped) return;
-    this.stopped = false;
+    // Validate the initial channel set before changing lifecycle state.
     this.addChannels(initialChannels);
+    this.stopped = false;
     this._connect();
   }
 
