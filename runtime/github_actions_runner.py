@@ -100,7 +100,7 @@ def _send_bale(message, *, token, chat_id, timeout=15):
 
 
 def _paper_trade_messages(actions):
-    """Build Bale notifications only for simulated buy/sell fills."""
+    """Build auditable Bale notifications for simulated fills and meaningful stop advances."""
     messages = []
     for item in actions or []:
         if not isinstance(item, dict):
@@ -108,17 +108,25 @@ def _paper_trade_messages(actions):
         symbol = str(item.get("symbol") or "نامشخص")
         action = str(item.get("action") or "")
         if action.startswith("buy_"):
-            side = "خرید مجازی"
-            order_status = action.removeprefix("buy_")
-            qty = item.get("quantity")
-            price = item.get("average_fill_price")
             stop = item.get("stop_price")
+            diagnostics = item.get("stop_diagnostics") or {}
+            stop_distance = diagnostics.get("actual_fill_stop_distance_percent")
+            strategy = "موج انفجاری" if item.get("strategy") == "explosive" else "استراتژی اصلی"
+            target_note = (
+                "هدف سود ثابت ندارد؛ خروج با مدیریت روند، حد ضرر متحرک و نشانه‌های برگشت انجام می‌شود."
+            )
             message = (
-                f"🟢 {side} انجام شد — {symbol}\n"
-                f"وضعیت سفارش: {order_status}\n"
-                f"مقدار پرشده: {qty}\n"
-                f"میانگین قیمت اجرا: {price} تومان\n"
-                f"حد ضرر اولیه: {stop} تومان\n"
+                f"🟢 خرید مجازی انجام شد — {symbol}\n"
+                f"استراتژی ورود: {strategy}\n"
+                f"وضعیت سفارش: {action.removeprefix('buy_')}\n"
+                f"مقدار پرشده: {item.get('quantity')}\n"
+                f"میانگین قیمت اجرا: {item.get('average_fill_price')} تومان\n"
+                f"ارزش موقعیت: {item.get('position_value_toman')} تومان\n"
+                f"بودجه ریسک این معامله: {item.get('risk_budget_toman')} تومان\n"
+                f"زیان برآوردی تا حد ضرر: {item.get('estimated_loss_toman')} تومان\n"
+                f"حد ضرر اولیه: {stop} تومان"
+                + (f" (فاصله از ورود: {stop_distance}٪)" if stop_distance is not None else "")
+                + f"\n{target_note}\n"
                 "این معامله کاملاً مجازی است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
             )
             messages.append({"symbol": symbol, "message": message})
@@ -127,15 +135,34 @@ def _paper_trade_messages(actions):
             filled = order.get("filled_quantity")
             if not filled or float(filled) <= 0:
                 continue
-            status = str(order.get("status") or "نامشخص")
-            price = order.get("average_fill_price")
+            decision = item.get("exit_decision") or {}
+            reason = (
+                decision.get("reason")
+                or decision.get("action")
+                or ("فعال‌شدن حد ضرر یا قاعده مدیریت موقعیت" if item.get("stop_exit_triggered") else "قاعده خروج استراتژی")
+            )
             message = (
                 f"🔴 فروش مجازی انجام شد — {symbol}\n"
-                f"وضعیت سفارش: {status}\n"
+                f"علت خروج: {reason}\n"
+                f"وضعیت سفارش: {order.get('status', 'نامشخص')}\n"
                 f"مقدار فروخته‌شده: {filled}\n"
-                f"میانگین قیمت اجرا: {price} تومان\n"
-                f"حد ضرر ثبت‌شده: {item.get('stop_price')} تومان\n"
+                f"میانگین قیمت اجرا: {order.get('average_fill_price')} تومان\n"
+                f"کارمزد فروش: {order.get('fees_toman', 'نامشخص')} تومان\n"
+                f"سود/زیان تحقق‌یافته این خروج: {item.get('realized_pnl_delta_toman', 'نامشخص')} تومان\n"
+                f"حد ضرر هنگام خروج: {item.get('stop_price', 'نامشخص')} تومان\n"
                 "این خروج شبیه‌سازی شده است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
+            )
+            messages.append({"symbol": symbol, "message": message})
+
+        stop_update = item.get("stop_update") or {}
+        if stop_update.get("notify"):
+            message = (
+                f"🛡️ حد ضرر متحرک به‌روزرسانی شد — {symbol}\n"
+                f"حد قبلی: {stop_update.get('previous_stop_price')} تومان\n"
+                f"حد جدید: {stop_update.get('new_stop_price')} تومان\n"
+                f"بهبود حد ضرر: {stop_update.get('improvement_percent')}٪\n"
+                f"وضعیت تریلینگ: {'فعال' if stop_update.get('trailing_active') else 'در انتظار فعال‌سازی'}\n"
+                "حد ضرر فقط در جهت محافظت از موقعیت جابه‌جا می‌شود؛ قیمت اجرای نهایی به عمق سفارش‌های خرید بستگی دارد."
             )
             messages.append({"symbol": symbol, "message": message})
     return messages

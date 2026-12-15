@@ -44,11 +44,58 @@ class RunnerTests(unittest.TestCase):
             "quantity": "10",
             "average_fill_price": "12000",
             "stop_price": "11700",
+            "strategy": "ordinary",
+            "position_value_toman": 120000,
+            "risk_budget_toman": 100000,
+            "estimated_loss_toman": 98000,
+            "stop_diagnostics": {"actual_fill_stop_distance_percent": 2.5},
         }])
         self.assertEqual(len(messages), 1)
         message = messages[0]["message"]
         self.assertIn("\n", message)
         self.assertNotIn("\\n", message)
+        self.assertIn("ارزش موقعیت: 120000 تومان", message)
+        self.assertIn("بودجه ریسک این معامله: 100000 تومان", message)
+        self.assertIn("فاصله از ورود: 2.5٪", message)
+        self.assertIn("هدف سود ثابت ندارد", message)
+
+    def test_paper_sell_notification_includes_realized_pnl(self):
+        from runtime.github_actions_runner import _paper_trade_messages
+
+        messages = _paper_trade_messages([{
+            "symbol": "AAAIRT",
+            "action": "exit_submitted",
+            "stop_price": "11800",
+            "realized_pnl_delta_toman": "12500",
+            "exit_order": {
+                "status": "filled",
+                "filled_quantity": "10",
+                "average_fill_price": "12250",
+                "fees_toman": "306.25",
+            },
+        }])
+        self.assertEqual(len(messages), 1)
+        self.assertIn("سود/زیان تحقق‌یافته این خروج: 12500 تومان", messages[0]["message"])
+        self.assertIn("میانگین قیمت اجرا: 12250 تومان", messages[0]["message"])
+
+    def test_paper_trade_notifications_report_trailing_stop_advances(self):
+        from runtime.github_actions_runner import _paper_trade_messages
+
+        messages = _paper_trade_messages([{
+            "symbol": "AAAIRT",
+            "action": "holding",
+            "stop_price": "11900",
+            "stop_update": {
+                "notify": True,
+                "previous_stop_price": "11700",
+                "new_stop_price": "11900",
+                "improvement_percent": 1.7094,
+                "trailing_active": True,
+            },
+        }])
+        self.assertEqual(len(messages), 1)
+        self.assertIn("حد قبلی: 11700 تومان", messages[0]["message"])
+        self.assertIn("حد جدید: 11900 تومان", messages[0]["message"])
 
     def test_builds_state_payload_without_mutating_virtual_portfolio(self):
         broker = PaperBroker()
