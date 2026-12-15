@@ -28,7 +28,9 @@ jobs:
         uses: astral-sh/setup-uv@v5
       - name: Install Python Worker tooling
         run: uv sync
-      - name: Validate Cloudflare Python Worker bundle (dry run)
+      - name: Validate production-config Python Worker bundle (dry run)
         run: uv run pywrangler deploy --dry-run
+      - name: Validate isolated staging-config Python Worker bundle (dry run)
+        run: uv run pywrangler deploy --dry-run --config wrangler.staging.jsonc
       - name: Run virtual trader core tests
         run: python -m unittest discover -s tests -p "test_*.py" -v

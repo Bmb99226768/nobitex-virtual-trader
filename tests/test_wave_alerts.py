@@ -130,5 +130,29 @@ class WaveAlertTests(unittest.TestCase):
             classify_wave_alert("BTCUSDT", analysis(h1=2.6), now=1000)
 
 
+    def test_initial_surge_watch_then_separate_confirmation(self):
+        fast_watch = {
+            "surge_watch": True, "surge_reference_price": 112.0,
+            "early_impulse": False, "windows": {"5m": 0.0},
+            "rvol5m_positive": 10.0,
+        }
+        first = classify_wave_alert(
+            "BANKIRT", analysis(price=100.0, fast=fast_watch), now=1000
+        )
+        self.assertEqual(first["alert"]["type"], "wave_surge_watch")
+        self.assertIn("112.00", first["alert"]["message"])
+
+        fast_confirmed = {
+            "surge_watch": False, "early_impulse": True,
+            "volume_demand_confirmed": True,
+            "windows": {"5m": 1.2, "15m": 2.6},
+            "corroboration": ["افزایش پیوسته حجم"],
+        }
+        second = classify_wave_alert(
+            "BANKIRT", analysis(price=106.0, fast=fast_confirmed),
+            first["state"], now=1900,
+        )
+        self.assertEqual(second["alert"]["type"], "wave_confirmed")
+
 if __name__ == "__main__":
     unittest.main()

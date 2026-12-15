@@ -2,6 +2,7 @@ import unittest
 from dataclasses import dataclass
 
 from virtual_trader.analysis_service import analyze_market_snapshot
+from virtual_trader.intraday_engine import evaluate_early_setup
 
 
 def make_candles(count, interval, growth=0.001):
@@ -55,6 +56,25 @@ class AnalysisServiceTests(unittest.TestCase):
         self.assertIn("24h",result["long_wave"]["windows"])
         self.assertFalse(result["order_authorized"])
 
+    def test_quiet_explosive_state_survives_missing_daily_change(self):
+        flat = make_candles(250, 300, growth=0.0)
+        for row in flat:
+            row.update({
+                "open": 50000.0, "high": 50050.0, "low": 49950.0,
+                "close": 50000.0, "volume": 100.0,
+            })
+        result = analyze_market_snapshot(
+            candles_5m=flat,
+            candles_1h=make_candles(120, 3600),
+            candles_4h=make_candles(80, 14400),
+            live_price=50000.0,
+            symbol="TESTIRT",
+            day_change_percent=None,
+        )
+        self.assertEqual(result["explosive_momentum"]["stage"], "quiet")
+        self.assertEqual(result["explosive_opportunity"]["stage"], "quiet")
+        self.assertFalse(result["explosive_opportunity"]["entry_authorized"])
+
     def test_incomplete_15m_data_is_not_silently_filled(self):
         five=make_candles(250,300)
         five.pop(80)
@@ -98,6 +118,31 @@ class AnalysisServiceTests(unittest.TestCase):
         self.assertEqual(result["explosive_opportunity"]["stage"], "explosive_entry_candidate")
         self.assertFalse(result["explosive_opportunity"]["entry_authorized"])
 
+
+    def test_forming_hourly_candle_can_confirm_provisional_bullish_context(self):
+        five = {
+            "status": "ok", "market_structure": {"status": "uptrend"},
+            "ema20": 105.0, "ema50": 100.0, "macd_hist": 1.0,
+            "rsi14": 74.0, "rvol20": 2.0, "atr14": 1.0, "close": 109.0,
+        }
+        fifteen = {"status": "ok", "market_structure": {"status": "uptrend"}}
+        hourly = {
+            "status": "ok", "market_structure": {"status": "range"},
+            "recent_candles": [{"time": 3600, "open": 100.0, "close": 101.0}],
+        }
+        four_hour = {"status": "ok", "market_structure": {"status": "range"}}
+        result = evaluate_early_setup(
+            five, fifteen, hourly=hourly, four_hour=four_hour,
+            live_price=106.0,
+            live_hourly={"time": 7200, "open": 101.0},
+            price_wave={"triggers": [], "fast_momentum": {
+                "early_impulse": True, "volume_demand_confirmed": True,
+                "corroboration": ["افزایش حجم"],
+            }},
+        )
+        self.assertEqual(result["stage"], "momentum_alert")
+        self.assertTrue(result["entry_context"]["hourly_live_bullish"])
+        self.assertTrue(result["entry_context"]["four_hour_not_downtrend"])
 
 if __name__=="__main__":
     unittest.main()

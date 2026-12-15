@@ -161,7 +161,7 @@ def calculate_features(candles, expected_interval_seconds=None):
     }
 
 
-def evaluate_early_setup(five, fifteen, hourly=None, four_hour=None, live_price=None, price_wave=None):
+def evaluate_early_setup(five, fifteen, hourly=None, four_hour=None, live_price=None, price_wave=None, live_hourly=None):
     """Two-stage research signal: WATCH first, BUY only with 1h/4h confirmation."""
     if five.get("status") != "ok" or fifteen.get("status") != "ok":
         return {"stage": "unknown", "reasons": ["داده کافی نیست"]}
@@ -193,9 +193,11 @@ def evaluate_early_setup(five, fifteen, hourly=None, four_hour=None, live_price=
         and bool(price_wave.get("correction_recovery"))
     )
     # Strong ongoing upside momentum is alertable before a full entry setup.
+    fast_momentum = (price_wave.get("fast_momentum") or {}) if isinstance(price_wave, dict) else {}
+    fast_impulse = bool(fast_momentum.get("early_impulse"))
     wave_momentum = (
         isinstance(price_wave, dict)
-        and bool(price_wave.get("triggers"))
+        and (bool(price_wave.get("triggers")) or fast_impulse)
     )
     # A rise-pullback-early-recovery pattern may enter the internal watchlist
     # while momentum indicators catch up, but it cannot bypass hard safety filters.
@@ -262,17 +264,45 @@ def evaluate_early_setup(five, fifteen, hourly=None, four_hour=None, live_price=
         return watch
     hourly_structure = hourly.get("market_structure", {}).get("status")
     four_hour_structure = four_hour.get("market_structure", {}).get("status")
+    last_closed_hour = (hourly.get("recent_candles") or [])[-1:]
+    last_closed_hour = last_closed_hour[0] if last_closed_hour else {}
+    last_closed_hour_bullish = (
+        _num(last_closed_hour.get("close")) is not None
+        and _num(last_closed_hour.get("open")) is not None
+        and _num(last_closed_hour.get("close")) > _num(last_closed_hour.get("open"))
+    )
+    live_hour_open = _num(live_hourly.get("open")) if isinstance(live_hourly, dict) else None
+    live_hour_time = _num(live_hourly.get("time")) if isinstance(live_hourly, dict) else None
+    closed_hour_time = _num(last_closed_hour.get("time"))
+    live_hour_fresh = (
+        live_hour_time is not None and closed_hour_time is not None
+        and live_hour_time > closed_hour_time
+    )
+    last_hour_close = _num(last_closed_hour.get("close"))
+    live_hour_gap_ok = bool(
+        live_hour_open and last_hour_close
+        and abs(live_hour_open / last_hour_close - 1.0) <= 0.02
+    )
+    live_hourly_bullish = bool(
+        live_hour_open and live_price is not None and _num(live_price) is not None
+        and _num(live_price) > live_hour_open
+        and last_closed_hour_bullish and live_hour_fresh and live_hour_gap_ok
+    )
+    hourly_context_up = hourly_structure == "uptrend" or live_hourly_bullish
+    four_hour_not_downtrend = four_hour_structure != "downtrend"
 
     # Notify on an active rising trend before the stricter BUY confirmation.
     if wave_momentum:
         if (
-            hourly_structure == "uptrend"
-            and five_structure != "downtrend"
-            and fifteen_structure != "downtrend"
-            and four_hour_structure != "downtrend"
+            hourly_context_up
+            and five_structure == "uptrend"
+            and fifteen_structure == "uptrend"
+            and four_hour_not_downtrend
             and 30 <= (rsi or 0) <= 95
         ):
-            if live_price is not None:
+            # A bullish forming hourly candle is provisional context; do not
+            # compare its live price to the stale previous-hour close.
+            if live_price is not None and not live_hourly_bullish:
                 try:
                     live = float(live_price)
                     reference = float(hourly.get("close"))
@@ -285,9 +315,19 @@ def evaluate_early_setup(five, fifteen, hourly=None, four_hour=None, live_price=
             return {
                 "stage": "momentum_alert",
                 "wave_pattern": "strong_upward_momentum",
+                "entry_context": {
+                    "five_minute_uptrend": five_structure == "uptrend",
+                    "fifteen_minute_uptrend": fifteen_structure == "uptrend",
+                    "hourly_context_up": hourly_context_up,
+                    "hourly_live_bullish": live_hourly_bullish,
+                    "four_hour_not_downtrend": four_hour_not_downtrend,
+                    "fast_impulse": fast_impulse,
+                    "volume_demand_confirmed": fast_momentum.get("volume_demand_confirmed") is True,
+                },
                 "reasons": [
-                    "روند صعودی فعال در تایم‌فریم یک‌ساعته همراه با پشتیبانی نمودار کوتاه‌مدت",
+                    "روند کوتاه‌مدت صعودی و زمینه یک‌ساعته صعودی تأیید اولیه شد؛ ورود انفجاری هنوز به کنترل ریسک نیاز دارد",
                     *(price_wave.get("triggers") or [])[:4],
+                    *(fast_momentum.get("corroboration") or [])[:2],
                 ],
             }
 

@@ -58,6 +58,11 @@ class ScanCycleTests(unittest.TestCase):
         self.assertEqual(result["last_scanned_symbol"], "BBBIRT")
         self.assertEqual(result["scanned_market_count"], 2)
         self.assertEqual(result["request_count"], 9)
+        self.assertEqual(result["request_metrics"]["get_toman_markets"]["count"], 1)
+        self.assertEqual(result["request_metrics"]["get_candles"]["count"], 6)
+        self.assertEqual(result["request_metrics"]["get_order_book"]["count"], 2)
+        self.assertEqual(len(result["slowest_symbols"]), 2)
+        self.assertTrue(all(item["elapsed_ms"] >= 0 for item in result["slowest_symbols"]))
         self.assertFalse(result["order_authorized"])
         self.assertEqual(result["paper_orders_executed"], 0)
 
@@ -90,6 +95,11 @@ class ScanCycleTests(unittest.TestCase):
             analysis_fn=fake_analysis, wave_classifier=fake_wave,
         )
         self.assertEqual(result["failed_market_count"], 1)
+        self.assertEqual(len(result["slowest_symbols"]), 3)
+        self.assertEqual(
+            next(item for item in result["slowest_symbols"] if item["symbol"] == "AAAIRT")["status"],
+            "failed",
+        )
         self.assertEqual(result["scanned_market_count"], 2)
         self.assertEqual(result["wave_states"]["BBBIRT"]["seen_at"], 456)
         self.assertEqual(result["wave_states"]["CCCIRT"]["seen_at"], 456)

@@ -1,0 +1,59 @@
+name: Deploy Isolated Virtual Trader Staging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-virtual-trader-staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
+    steps:
+      - name: Checkout isolated realtime branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/realtime-market-stream-runtime
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install Python Worker dependencies
+        run: uv sync
+
+      - name: Verify Cloudflare API token
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/user/tokens/verify")"
+          echo "$response" | jq -e '.success == true and .result.status == "active"'
+
+      - name: Apply migrations to the staging D1 database only
+        run: |
+          npx --yes wrangler@4 d1 migrations apply nobitex-virtual-history-staging \
+            --remote --config wrangler.staging.jsonc --force
+
+      - name: Deploy Python paper engine to staging
+        run: uv run pywrangler deploy --config wrangler.staging.jsonc
+
+      - name: Deploy isolated realtime sidecar
+        run: npx --yes wrangler@4 deploy --config realtime/wrangler.jsonc

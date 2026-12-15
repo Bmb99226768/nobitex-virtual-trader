@@ -1,0 +1,100 @@
+name: Start Isolated Realtime Staging Stream
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-realtime-staging-control
+  cancel-in-progress: false
+
+jobs:
+  start-staging-stream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
+      STREAM_URL: https://nobitex-realtime-stream.maryam-bahram95.workers.dev
+      BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
+      BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
+    steps:
+      - name: Checkout isolated realtime branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/realtime-market-stream-runtime
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Generate secrets, configure staging Workers, and start stream
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$BALE_BOT_TOKEN"
+          test -n "$BALE_CHAT_ID"
+
+          INTERNAL_TOKEN="$(openssl rand -hex 32)"
+          CONTROL_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$INTERNAL_TOKEN"
+          echo "::add-mask::$CONTROL_TOKEN"
+
+          printf '%s' "$INTERNAL_TOKEN" | npx --yes wrangler@4 secret put STREAM_INTERNAL_TOKEN --config wrangler.staging.jsonc
+          printf '%s' "$INTERNAL_TOKEN" | npx --yes wrangler@4 secret put INTERNAL_API_TOKEN --config wrangler.staging.jsonc
+          printf '%s' "$BALE_BOT_TOKEN" | npx --yes wrangler@4 secret put BALE_BOT_TOKEN --config wrangler.staging.jsonc
+          printf '%s' "$BALE_CHAT_ID" | npx --yes wrangler@4 secret put BALE_CHAT_ID --config wrangler.staging.jsonc
+          printf '%s' "$INTERNAL_TOKEN" | npx --yes wrangler@4 secret put STREAM_INTERNAL_TOKEN --config realtime/wrangler.jsonc
+          printf '%s' "$CONTROL_TOKEN" | npx --yes wrangler@4 secret put STREAM_CONTROL_TOKEN --config realtime/wrangler.jsonc
+
+          # Stop the previous staging Durable Object if its instance accepts
+          # the new edge-verified internal request. A 401 is non-fatal: the
+          # old instance has no eligible market parser and the new ID is v2.
+          legacy_code="$(curl --silent --show-error --max-time 10 -o /tmp/legacy-stop.json -w '%{http_code}' -X POST "$STREAM_URL/stop-legacy" \
+            -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
+          echo "Legacy staging coordinator shutdown HTTP status: $legacy_code"
+
+          # Wait briefly for the new secret deployment to propagate.
+          start_code="000"
+          for attempt in $(seq 1 10); do
+            start_code="$(curl --silent --show-error --max-time 15 -o /tmp/staging-start.json -w '%{http_code}' -X POST "$STREAM_URL/start" \
+              -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
+            if [ "$start_code" = "202" ] || [ "$start_code" = "200" ]; then
+              echo "Staging start endpoint accepted the request."
+              break
+            fi
+            if [ "$start_code" != "401" ]; then
+              echo "Unexpected start HTTP status: $start_code"
+              cat /tmp/staging-start.json || true
+              exit 1
+            fi
+            sleep 3
+          done
+          if [ "$start_code" != "202" ] && [ "$start_code" != "200" ]; then
+            echo "Staging control authentication did not become active; HTTP $start_code"
+            cat /tmp/staging-start.json || true
+            exit 1
+          fi
+
+          for attempt in $(seq 1 12); do
+            health_code="$(curl --silent --show-error --max-time 10 -o /tmp/staging-health.json -w '%{http_code}' "$STREAM_URL/health" \
+              -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
+            if [ "$health_code" = "200" ]; then
+              health="$(cat /tmp/staging-health.json)"
+              echo "$health" | jq '{connected, stale, eligible_market_count: .pipeline.eligibleMarketCount, subscribed_market_count: .pipeline.subscribedSymbolCount, stats_snapshots: .pipeline.counters.statsSnapshots, trades_received: .pipeline.counters.trades, stream_client_state: .stream.clientState, subscribed_channels: .stream.subscribedChannelCount, pending_subscriptions: .stream.pendingSubscriptionCount, last_message_at: .lastMessageAt, last_error: .lastError}'
+              if echo "$health" | jq -e '.ok == true and .connected == true and .stale == false and (.pipeline.eligibleMarketCount // 0) > 0 and (.pipeline.subscribedSymbolCount // 0) > 0' >/dev/null; then
+                echo "Realtime staging stream is connected and receiving eligible Nobitex markets."
+                exit 0
+              fi
+            else
+              echo "Staging health HTTP status: $health_code"
+            fi
+            sleep 5
+          done
+
+          echo "Realtime staging stream did not reach a healthy connected state within 60 seconds."
+          exit 1

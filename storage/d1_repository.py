@@ -215,7 +215,8 @@ class D1PaperRepository:
     async def save(self, broker: PaperBroker, *, timestamp: int,
                    event_type: str = "paper_state_saved",
                    wave_states: dict[str, dict] | None = None,
-                   last_scanned_symbol: str | None = None) -> int:
+                   last_scanned_symbol: str | None = None,
+                   event_metadata: dict | None = None) -> int:
         if self.version is None:
             raise D1RepositoryError("Call load() before save()")
         expected_version = self.version
@@ -385,6 +386,8 @@ class D1PaperRepository:
             "wave_states_updated": len(changed_wave_states),
             "scan_cursor_updated": cursor_changed,
         }
+        if event_metadata:
+            event_payload.update(event_metadata)
         statements.append(self.db.prepare(
             "INSERT INTO runtime_events (event_type, symbol, payload_json, created_at) "
             "VALUES (?, NULL, ?, ?)"

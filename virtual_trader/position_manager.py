@@ -106,6 +106,7 @@ def supervise_explosive_position(
     broker, symbol, *, current_price, order_book, fee_rate, timestamp,
     return_5m_percent, orderbook_imbalance, below_micro_support=False,
     protective_atr=None, protective_atr_multiple=1.5,
+    exit_slippage_rate=0.001, profit_lock_after_partial_percent=2.0,
 ):
     """Apply explosive-wave exit decisions to an existing paper position.
 
@@ -161,9 +162,27 @@ def supervise_explosive_position(
         fee_rate=fee_rate, timestamp=timestamp,
     )
     filled = Decimal(str(order.get("filled_quantity", "0")))
+    profit_lock_stop = None
     if action == "partial_exit" and filled > 0:
         position_after = broker.positions.get(symbol)
         if position_after is not None:
             position_after.explosive_partial_taken = True
+            net_factor = (
+                (Decimal("1") - Decimal(str(fee_rate)))
+                * (Decimal("1") - Decimal(str(exit_slippage_rate)))
+            )
+            if net_factor > 0:
+                lock_price = (
+                    Decimal(str(position_after.average_entry_price))
+                    * (Decimal("1") + Decimal(str(profit_lock_after_partial_percent)) / Decimal("100"))
+                    / net_factor
+                )
+                if Decimal(str(current_price)) > lock_price:
+                    previous_stop = position_after.stop_price or Decimal("0")
+                    position_after.stop_price = max(previous_stop, lock_price)
+                    profit_lock_stop = str(position_after.stop_price)
     status = "exit_filled" if order.get("status") == "filled" else "exit_partially_filled"
-    return {"status": status, "decision": decision, "exit_order": order}
+    return {
+        "status": status, "decision": decision, "exit_order": order,
+        "profit_lock_stop": profit_lock_stop,
+    }

@@ -160,6 +160,20 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
     if not base.startswith("https://") or not secret:
         raise RunnerError("CLOUDFLARE_STATE_URL and CLOUDFLARE_STATE_TOKEN are required")
     timestamp = int(time.time() if now is None else now)
+    # The pause switch is shared with the Cloudflare Worker and realtime
+    # stream path. Fail closed if its durable state cannot be verified.
+    control = request_json(f"{base}/internal/control", token=secret)
+    if not isinstance(control, dict) or not isinstance(control.get("paused"), bool):
+        raise RunnerError("Runtime control endpoint returned an invalid pause state")
+    if control["paused"]:
+        summary = {
+            "ok": True, "mode": "paper_analysis_only", "trading_enabled": False,
+            "paused": True, "status": "paused",
+            "scan_started": False, "alerts_sent": 0, "paper_orders_executed": 0,
+            "reason": "Trader is paused; no market scan, paper execution, or Bale notification was performed.",
+        }
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return summary
     state = request_json(f"{base}/internal/state", token=secret)
     if not isinstance(state.get("version"), int) or not isinstance(state.get("broker_snapshot"), dict):
         raise RunnerError("State bridge response is missing broker version or snapshot")
@@ -274,6 +288,42 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         ordinary_stages[ordinary_stage] = ordinary_stages.get(ordinary_stage, 0) + 1
         explosive_stages[explosive_stage] = explosive_stages.get(explosive_stage, 0) + 1
 
+    action_by_symbol = {
+        str(item.get("symbol", "")).upper(): item
+        for item in execution.get("actions", []) if isinstance(item, dict)
+    }
+    entry_diagnostics = []
+    for row in scan.get("results", []):
+        analysis = row.get("analysis") or {}
+        ordinary = row.get("ordinary_opportunity") or {}
+        explosive = row.get("explosive_opportunity") or {}
+        setup = analysis.get("setup") or {}
+        fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
+        if not (
+            explosive.get("stage") == "explosive_entry_candidate"
+            or setup.get("stage") == "momentum_alert"
+            or fast.get("early_impulse") is True
+        ):
+            continue
+        symbol = str(row.get("symbol", "")).upper()
+        entry_diagnostics.append({
+            "symbol": symbol,
+            "ordinary_stage": ordinary.get("stage"),
+            "ordinary_score": ordinary.get("score"),
+            "ordinary_reasons": ordinary.get("reasons") or [],
+            "ordinary_blocks": ordinary.get("blocks") or [],
+            "explosive_stage": explosive.get("stage"),
+            "explosive_reasons": explosive.get("reasons") or [],
+            "setup_stage": setup.get("stage"),
+            "setup_entry_context": setup.get("entry_context") or {},
+            "fast_momentum": {
+                "early_impulse": fast.get("early_impulse"),
+                "volume_demand_confirmed": fast.get("volume_demand_confirmed"),
+                "windows": fast.get("windows") or {},
+            },
+            "paper_action": action_by_symbol.get(symbol),
+        })
+
     summary = {
         "ok": True,
         "mode": "paper_analysis_only",
@@ -285,6 +335,9 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "market_failures": scan.get("failures", []),
         "scan_request_count": scan.get("request_count"),
         "scan_elapsed_seconds": scan_elapsed_seconds,
+        "request_metrics": scan.get("request_metrics", {}),
+        "slowest_symbols": scan.get("slowest_symbols", []),
+        "entry_diagnostics": entry_diagnostics[:12],
         "ordinary_entry_stages": ordinary_stages,
         "explosive_stages": explosive_stages,
         "state_version": saved.get("version"),

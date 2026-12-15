@@ -29,6 +29,8 @@ class ExplosiveConfig:
 
 @dataclass(frozen=True)
 class ExplosiveExitConfig:
+    first_take_profit_percent: float = 5.5
+    first_take_profit_fraction: float = 0.5
     protect_after_gain_percent: float = 20.0
     max_peak_giveback_percent: float = 9.0
     hard_reversal_5m_percent: float = -2.0
@@ -193,6 +195,30 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
             "شتاب قیمت، رشد پیوسته حجم، فشار خرید و تقاضای دفتر سفارش هم‌زمان بررسی شده‌اند؛ کنترل ریسک پیش از ورود لازم است"
         ])
     else:
+        # Keep the watchlist selective: a market with no measurable impulse
+        # must be quiet, not automatically promoted to WATCH. Require at least
+        # two independent clues and at least one price/structure/volume-demand
+        # clue; order-book imbalance alone is not enough.
+        # Count independent evidence families, not correlated indicators:
+        # price/structure, volume/demand, and order-book pressure.
+        price_structure_evidence = bool(
+            price_impulse or breakout or (
+                returns["5m"] is not None and returns["10m"] is not None
+                and returns["5m"] > 0
+                and returns["5m"] > returns["10m"] / 2
+            )
+        )
+        volume_evidence = bool(
+            (rvol is not None and rvol >= config.min_relative_volume)
+            or base["volume_demand_confirmed"]
+        )
+        orderbook_evidence = bool(
+            imbalance is not None
+            and imbalance >= config.min_orderbook_imbalance
+        )
+        watch_evidence = sum((
+            price_structure_evidence, volume_evidence, orderbook_evidence,
+        ))
         reasons = []
         if not enough:
             reasons.append("تعداد تأییدهای مستقل برای موج انفجاری کافی نیست")
@@ -200,7 +226,15 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
             reasons.append("افزایش پیوسته حجم همراه با فشار خرید هنوز تأیید نشده است")
         if not spread_ok:
             reasons.append("اسپرد دفتر سفارش نامعتبر یا بیش از حد مجاز است")
-        base.update(stage="watch", reasons=reasons)
+        if watch_evidence >= 2 and (
+            price_structure_evidence or volume_evidence
+        ):
+            base.update(stage="watch", reasons=reasons)
+        else:
+            base.update(
+                stage="quiet",
+                reasons=["شواهد کافی برای شروع یا تقویت موج انفجاری دیده نشد"],
+            )
     # This engine never places or authorizes an order by itself.
     return base
 
@@ -228,9 +262,13 @@ def evaluate_explosive_exit(*, entry_price, current_price, peak_price,
     if peak_gain >= config.protect_after_gain_percent and reversal_signals >= 2:
         return {"action": "exit_all", "reason": "چرخش سریع فشار بازار و شکست ساختار کوتاه‌مدت",
                 "peak_gain_percent": round(peak_gain, 2), "current_gain_percent": round(current_gain, 2)}
-    if peak_gain >= 30 and not partial_taken and current_gain > 15:
-        return {"action": "partial_exit", "fraction": 0.25,
-                "reason": "ذخیره بخشی از سود پس از رشد قدرتمند؛ باقی موقعیت برای ادامه موج حفظ شود"}
+    if current_gain + 1e-9 >= config.first_take_profit_percent and not partial_taken:
+        return {
+            "action": "partial_exit",
+            "fraction": config.first_take_profit_fraction,
+            "reason": "هدف اولیه سود محقق شد؛ نیمی از موقعیت ذخیره و باقی با حد متحرک محافظت شود",
+            "current_gain_percent": round(current_gain, 2),
+        }
     if peak_gain >= config.protect_after_gain_percent:
         return {"action": "protect_profit", "reason": "سود به محدوده حفاظتی رسیده؛ حد متحرک باید نزدیک‌تر شود",
                 "peak_gain_percent": round(peak_gain, 2), "current_gain_percent": round(current_gain, 2)}

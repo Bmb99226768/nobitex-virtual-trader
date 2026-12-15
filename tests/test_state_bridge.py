@@ -27,6 +27,15 @@ class StateBridgeValidationTests(unittest.TestCase):
         with self.assertRaises(StateBridgeError):
             validate_state_payload(payload)
 
+    def test_accepts_realtime_event_metadata_and_rejects_unknown_event_type(self):
+        payload = self.valid_payload()
+        payload["event_type"] = "realtime_market_watch"
+        payload["event_metadata"] = {"stream_event_id": "nobitex-realtime:7:BTCIRT:1800000000000"}
+        self.assertEqual(validate_state_payload(payload)["event_type"], "realtime_market_watch")
+        payload["event_type"] = "unexpected"
+        with self.assertRaises(StateBridgeError):
+            validate_state_payload(payload)
+
     def test_rejects_bad_cursor_and_version(self):
         payload = self.valid_payload()
         payload["last_scanned_symbol"] = "BTCUSDT"

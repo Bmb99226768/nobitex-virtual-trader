@@ -1,0 +1,30 @@
+name: Test Staging Bale Delivery
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-bale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
+      BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
+    steps:
+      - name: Send explicit staging test message to configured Bale chat
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$BALE_BOT_TOKEN"
+          test -n "$BALE_CHAT_ID"
+          echo "::add-mask::$BALE_BOT_TOKEN"
+          payload="$(jq -n --arg chat_id "$BALE_CHAT_ID" --arg text "🧪 پیام آزمایشی ربات معامله‌گر مجازی\n\nاتصال بله در محیط آزمایشی برقرار است.\nاین پیام فقط برای بررسی ارسال اعلان‌هاست؛ هیچ خرید یا فروش واقعی انجام نشده است.\n\nوضعیت معامله‌گر: Paper Trading | سفارش واقعی: غیرفعال" '{chat_id: $chat_id, text: $text}')"
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "Content-Type: application/json" \
+            -d "$payload" \
+            "https://tapi.bale.ai/bot${BALE_BOT_TOKEN}/sendMessage")"
+          echo "$response" | jq -e '.ok == true' >/dev/null
+          echo "Staging Bale test message delivered successfully."
