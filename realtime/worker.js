@@ -167,6 +167,9 @@ export class NobitexStreamCoordinator {
       await this._start();
       return;
     }
+    for (const item of this.events.filter(value => value.delivery_status !== "delivered")) {
+      await this._forwardWatchEvent(item);
+    }
     this.client.rotate();
     await this.ctx.storage.setAlarm(Date.now() + ALARM_ROTATION_MS);
   }
