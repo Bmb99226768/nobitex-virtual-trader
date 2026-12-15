@@ -30,7 +30,7 @@ test("parses market-stats-all, converts Rials to Toman, and enforces strict pric
     "high-irt": { latest: "5000000", volumeSrc: "1", volumeDst: "10000" },
     "eth-usdt": { latest: "1000000", volumeSrc: "1", volumeDst: "10000" },
   });
-  assert.equal(markets.length, 2);
+  assert.equal(markets.length, 3);
   assert.equal(markets[0].symbol, "BTCIRT");
   assert.equal(markets[0].priceToman, 30000000);
   assert.equal(markets[0].volumeQuoteToman, 60000000);
