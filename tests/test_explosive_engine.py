@@ -138,6 +138,7 @@ class ExplosiveExitTests(unittest.TestCase):
         result = evaluate_explosive_exit(
             entry_price=100, current_price=120, peak_price=122,
             return_5m_percent=0.4, orderbook_imbalance=1.5,
+            partial_taken=True,
         )
         self.assertEqual(result["action"], "protect_profit")
 

@@ -262,7 +262,7 @@ def evaluate_explosive_exit(*, entry_price, current_price, peak_price,
     if peak_gain >= config.protect_after_gain_percent and reversal_signals >= 2:
         return {"action": "exit_all", "reason": "چرخش سریع فشار بازار و شکست ساختار کوتاه‌مدت",
                 "peak_gain_percent": round(peak_gain, 2), "current_gain_percent": round(current_gain, 2)}
-    if current_gain >= config.first_take_profit_percent and not partial_taken:
+    if current_gain + 1e-9 >= config.first_take_profit_percent and not partial_taken:
         return {
             "action": "partial_exit",
             "fraction": config.first_take_profit_fraction,
