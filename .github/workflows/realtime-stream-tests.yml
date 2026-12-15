@@ -22,4 +22,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run Centrifugo protocol tests
-        run: node --test realtime/centrifugo_protocol.test.js
+        run: node --test realtime/*.test.js
