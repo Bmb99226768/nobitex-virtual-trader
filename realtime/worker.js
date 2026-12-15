@@ -122,8 +122,13 @@ export class NobitexStreamCoordinator {
     this.running = true;
     await this.ctx.storage.put("running", true);
     if (!this.client) {
+      const marketCursor = (await this.ctx.storage.get("market_cursor")) || "";
       this.pipeline = new MarketStreamPipeline({
-        onChannels: channels => {
+        cursor: marketCursor,
+        onChannels: (channels, plan) => {
+          if (plan && typeof plan.nextCursor === "string") {
+            void this.ctx.storage.put("market_cursor", plan.nextCursor);
+          }
           try { this.client?.addChannels(channels); }
           catch (error) { this._recordError(error); }
         },
@@ -174,8 +179,14 @@ export class NobitexStreamCoordinator {
     for (const item of this.events.filter(value => value.delivery_status !== "delivered")) {
       await this._forwardWatchEvent(item);
     }
-    this.client.rotate();
-    await this.ctx.storage.setAlarm(Date.now() + ALARM_ROTATION_MS);
+    const nextCursor = this.pipeline?.plan?.nextCursor;
+    if (typeof nextCursor === "string") {
+      await this.ctx.storage.put("market_cursor", nextCursor);
+    }
+    this.client?.stop();
+    this.client = null;
+    this.pipeline = null;
+    await this._start();
   }
 
   _recordState(state) {
