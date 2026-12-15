@@ -37,6 +37,9 @@ def validate_market_watch_event(payload, *, now_ms=None, max_age_ms=120_000):
         raise MarketWatchEventError("unsupported watch stage")
     if payload.get("entry_authorized") is not False:
         raise MarketWatchEventError("stream events cannot authorize entries")
+    sequence = payload.get("sequence")
+    if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence <= 0:
+        raise MarketWatchEventError("sequence must be a positive integer")
     timestamp_ms = payload.get("timestampMs")
     if not isinstance(timestamp_ms, int) or isinstance(timestamp_ms, bool) or timestamp_ms <= 0:
         raise MarketWatchEventError("timestampMs must be a positive integer")
