@@ -167,6 +167,10 @@ def execute_paper_cycle(
             previous_trailing_active = bool(
                 position_before.trailing_active if position_before is not None else False
             )
+            realized_before = (
+                position_before.realized_pnl_accumulated
+                if position_before is not None else Decimal("0")
+            )
             result = supervise_position(
                 broker, symbol,
                 current_price=float(row["price_toman"]),
@@ -232,6 +236,20 @@ def execute_paper_cycle(
                         "stop_price": explosive_result.get("stop_price"),
                         "exit_decision": explosive_result.get("decision"),
                     })
+            exit_order = action_record.get("exit_order") or {}
+            if float(exit_order.get("filled_quantity") or 0) > 0:
+                position_after = broker.positions.get(symbol)
+                if position_after is not None:
+                    realized_after = position_after.realized_pnl_accumulated
+                elif broker.closed_trades and broker.closed_trades[-1].get("symbol") == symbol:
+                    realized_after = Decimal(str(
+                        broker.closed_trades[-1].get("realized_pnl_toman", "0")
+                    ))
+                else:
+                    realized_after = realized_before
+                action_record["realized_pnl_delta_toman"] = str(
+                    realized_after - realized_before
+                )
             actions.append(action_record)
         except Exception as exc:
             errors.append({"symbol": symbol, "stage": "position_management",
