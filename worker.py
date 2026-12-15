@@ -7,6 +7,7 @@ import time
 from decimal import Decimal
 
 from runtime.state_bridge import StateBridgeError, read_persistent_state, write_persistent_state
+from runtime.market_watch_handler import MarketWatchEventError, process_market_watch_event
 from storage.d1_history_archive import D1HistoricalArchive, D1HistoryArchiveError
 from urllib.parse import parse_qs, urlsplit
 
@@ -136,6 +137,29 @@ class Default(WorkerEntrypoint):
     async def fetch(self, request):
         # Workers Request.url is absolute (scheme + host + path).
         path = request_path(request.url)
+
+        if path in {"/internal/market-watch", "/internal/market-watch/"}:
+            if request.method != "POST":
+                return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
+            token = str(getattr(self.env, "STREAM_INTERNAL_TOKEN", "") or "")
+            supplied = str(request.headers.get("Authorization", "") or "")
+            expected = f"Bearer {token}" if token else ""
+            if not token or not hmac.compare_digest(supplied, expected):
+                return _json_response({"ok": False, "error": "unauthorized"}, 401)
+            try:
+                payload = await request.json()
+                result = await process_market_watch_event(self.env, payload)
+                if result.get("reason") == "state_version_conflict":
+                    return _json_response({"ok": False, **result}, 409)
+                return _json_response({"ok": True, **result})
+            except MarketWatchEventError as exc:
+                return _json_response({"ok": False, "error": str(exc)}, 400)
+            except RuntimeError as exc:
+                print(f"Realtime market-watch handler unavailable: {type(exc).__name__}")
+                return _json_response({"ok": False, "error": "market_watch_runtime_unavailable"}, 503)
+            except Exception as exc:
+                print(f"Realtime market-watch processing failed: {type(exc).__name__}")
+                return _json_response({"ok": False, "error": "market_watch_processing_failed"}, 502)
 
         if path in {"/internal/dispatch-test", "/internal/dispatch-test/"}:
             if request.method != "POST":
