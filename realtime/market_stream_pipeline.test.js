@@ -32,7 +32,6 @@ test("discovers all eligible markets and subscribes only public market channels"
   assert.deepEqual(channels, [
     "public:market-stats-all",
     "public:trades-AAAIRT",
-    "public:candle-AAAIRT-5",
   ]);
   assert.equal(events[0].entry_authorized, false);
   assert.equal(pipeline.snapshot().eligibleMarketCount, 1);
@@ -40,7 +39,11 @@ test("discovers all eligible markets and subscribes only public market channels"
 
 test("raises an early watch from live trade acceleration and positive buy flow only", () => {
   const events = [];
-  const pipeline = new MarketStreamPipeline({ onEvent: event => events.push(event) });
+  const addedChannels = [];
+  const pipeline = new MarketStreamPipeline({
+    onEvent: event => events.push(event),
+    onChannels: channels => addedChannels.push(...channels),
+  });
   const base = 1_800_000_000_000;
   pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, base);
 
@@ -65,6 +68,7 @@ test("raises an early watch from live trade acceleration and positive buy flow o
   assert.ok(result.buyShare1m >= 0.52);
   assert.equal(result.entry_authorized, false);
   assert.equal(events.filter(item => item.type === "market_watch").length, 1);
+  assert.ok(addedChannels.includes("public:candle-AAAIRT-5"));
 });
 
 test("does not promote an ineligible market or authorize a trade", () => {
