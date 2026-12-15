@@ -1,0 +1,23 @@
+name: Probe Nobitex Public Market Stats Payload
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Checkout isolated realtime branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/realtime-market-stream-runtime
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Inspect public market-stats-all payload shape
+        run: node realtime/probe_market_stats.mjs
