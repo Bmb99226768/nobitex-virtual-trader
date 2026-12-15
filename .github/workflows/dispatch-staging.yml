@@ -50,7 +50,7 @@ jobs:
       - name: Apply migrations to the staging D1 database only
         run: |
           npx --yes wrangler@4 d1 migrations apply nobitex-virtual-history-staging \
-            --remote --config wrangler.staging.jsonc --yes
+            --remote --config wrangler.staging.jsonc --force
 
       - name: Deploy Python paper engine to staging
         run: uv run pywrangler deploy --config wrangler.staging.jsonc
