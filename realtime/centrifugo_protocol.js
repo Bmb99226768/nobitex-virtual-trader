@@ -199,17 +199,19 @@ export function buildSubscriptionPlan(markets, {
   const split = remaining.findIndex(symbol => symbol > String(cursor).toUpperCase());
   const rotated = split < 0 ? remaining : remaining.slice(split).concat(remaining.slice(0, split));
   const ordered = priority.concat(rotated);
+  const prioritySet = new Set(priority);
   const channels = ["public:market-stats-all"];
   const subscribedSymbols = [];
   const deferredSymbols = [];
+  let nextCursor = String(cursor || "").toUpperCase();
   for (const symbol of ordered) {
     if (channels.length + 2 <= maxChannels) {
       channels.push(`public:trades-${symbol}`, `public:candle-${symbol}-5`);
       subscribedSymbols.push(symbol);
+      if (!prioritySet.has(symbol)) nextCursor = symbol;
     } else {
       deferredSymbols.push(symbol);
     }
   }
-  return { channels, subscribedSymbols, deferredSymbols,
-    nextCursor: deferredSymbols.length ? deferredSymbols[deferredSymbols.length - 1] : cursor };
+  return { channels, subscribedSymbols, deferredSymbols, nextCursor };
 }
