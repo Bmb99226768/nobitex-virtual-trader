@@ -20,7 +20,7 @@
   "services": [
     {
       "binding": "PAPER_ENGINE",
-      "service": "nobitex-virtual-trader"
+      "service": "nobitex-virtual-trader-staging"
     }
   ],
   "observability": {
