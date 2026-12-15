@@ -1,5 +1,6 @@
 {
   "purpose": "activate_staging_paper_trader",
   "scope": "staging_only",
-  "real_orders_enabled": false
+  "real_orders_enabled": false,
+  "attempt": 2
 }
