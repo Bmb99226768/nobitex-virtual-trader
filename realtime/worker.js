@@ -123,7 +123,10 @@ export class NobitexStreamCoordinator {
         },
       });
       this.client = new CentrifugoClient({
-        onPublication: publication => this.pipeline.handlePublication(publication),
+        onPublication: publication => {
+          this.status.lastMessageAt = Date.now();
+          return this.pipeline.handlePublication(publication);
+        },
         onState: state => this._recordState(state),
         onError: error => this._recordError(error),
       });
