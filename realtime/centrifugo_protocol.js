@@ -102,8 +102,9 @@ export function parseMarketStatsAll(rawData) {
         volumeQuoteToman,
         bestBuyToman: raw.bestBuy == null ? null : finiteNumber(raw.bestBuy, `${marketKey}.bestBuy`) / RIALS_PER_TOMAN,
         bestSellToman: raw.bestSell == null ? null : finiteNumber(raw.bestSell, `${marketKey}.bestSell`) / RIALS_PER_TOMAN,
-        isClosed: raw.isClosed === true,
-        eligible: priceToman > MIN_PRICE_TOMAN && priceToman < MAX_PRICE_TOMAN,
+        isClosed: raw.isClosed === true || raw.isClosed === "true" || raw.isClosed === 1,
+        eligible: priceToman > MIN_PRICE_TOMAN && priceToman < MAX_PRICE_TOMAN &&
+          !(raw.isClosed === true || raw.isClosed === "true" || raw.isClosed === 1),
       });
     } catch {
       // Ignore one malformed market without discarding the full-market snapshot.
