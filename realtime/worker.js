@@ -147,6 +147,9 @@ export class NobitexStreamCoordinator {
           return this.pipeline.handlePublication(publication);
         },
         onState: state => this._recordState(state),
+        onActivity: activity => {
+          this.status.lastMessageAt = activity.lastMessageAt;
+        },
         onError: error => this._recordError(error),
         rotateAfterMs: ALARM_ROTATION_MS + 30_000,
       });
