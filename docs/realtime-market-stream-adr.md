@@ -1,10 +1,10 @@
 # Realtime Nobitex Market Stream — Architecture Decision
 
-Status: prototype planning; not deployed.
+Status: **implemented in an isolated draft branch; not deployed or live-verified.**
 
 ## Goal
 
-Reduce opportunity-detection latency without replacing full-universe coverage or weakening paper-trading entry/risk gates.
+Reduce opportunity-detection latency without losing full-universe discovery or weakening the existing paper-trading entry/risk gates.
 
 ## Confirmed upstream protocol
 
@@ -19,50 +19,72 @@ Nobitex documents a public Centrifugo WebSocket endpoint:
 - Relevant channels: `public:market-stats-all`, `public:trades-{SYMBOL}`, `public:candle-{SYMBOL}-{resolution}`, and `public:orderbook-{SYMBOL}`.
 - Candle publications are periodic (approximately every 10 seconds); trade publications are event-driven.
 - Order-book publications occur only when the book changes; obtain an initial REST snapshot before relying on updates.
-- Do not enable Fossil/delta order-book mode until a correct decoder and recovery tests exist.
+- Fossil/delta order-book mode remains disabled.
 
 Source: official Nobitex API documentation, `source/includes/_websocket.md`.
 
 ## Runtime decision
 
-The current production application is a Python Cloudflare Worker. Cloudflare's current Workers protocol matrix does not list outbound WebSockets as a supported plain-Worker outbound protocol. Cloudflare Durable Objects can create outbound WebSocket client connections, but outbound connections do not use WebSocket hibernation. An active outbound connection keeps a Durable Object resident for at most 15 minutes before ordinary eviction rules apply.
+The existing production application is a Python Cloudflare Worker. Do not hold an outbound Nobitex socket inside the scheduled Python Worker invocation. The stream connection runs in a separate JavaScript Durable Object Worker. The Python Worker remains the only analysis and paper-execution authority.
 
-Therefore, do not attempt to hold the Nobitex socket inside the existing scheduled Python Worker invocation. Prototype a separate JavaScript Durable Object stream sidecar. Keep the existing Python analysis/paper-trading engine as the decision authority.
+## Implemented isolated data flow
 
-## Proposed data flow
+1. The Durable Object subscribes to `public:market-stats-all` to discover the complete public IRT market universe.
+2. It normalizes exchange Rials to Toman and applies the strict eligibility filter: price greater than 1,000 and less than 500,000 Toman; closed markets are excluded.
+3. It subscribes to live public trade channels for the eligible universe, subject to the 450-channel limit. If the universe exceeds the limit, a persisted cursor rotates coverage fairly across 13-minute connection sessions.
+4. A 5-minute candle channel is added only after a symbol becomes a watch candidate, preserving channel capacity for market-wide trade discovery.
+5. The stream pipeline evaluates short-window price acceleration, actual buy/sell trade flow, relative traded value, and trade count. It emits `market_watch` events, never an order instruction.
+6. Each watch event is forwarded through an authenticated Cloudflare service binding to `POST /internal/market-watch` on the Python Worker.
+7. The Python handler rejects stale or invalid events, re-fetches current market stats, 5m/1h/4h candles and a fresh order book, then runs the existing multi-timeframe analysis, entry, spread/liquidity, risk, fee/slippage, position-limit, and paper-fill logic.
+8. The Python handler persists only the virtual portfolio and sends Bale watch/virtual-fill notifications using the existing Bale integration.
+9. If the stream is stale or disconnected, the existing scheduled REST scan remains the fallback. Stream events do not bypass the normal scan's decision gates.
 
-1. A stream coordinator obtains the complete public market-stats snapshot/updates.
-2. Apply the existing eligibility rules to every IRT market: strictly greater than 1,000 and strictly less than 500,000 Toman.
-3. Keep all eligible markets in discovery; maintain a bounded priority watchlist based on fresh price acceleration and volume/demand evidence.
-4. Subscribe only priority symbols to trades and short candle channels. Subscribe to order books only when needed for a candidate or open position, after a REST snapshot. Respect the 450-subscription connection cap.
-5. Forward normalized, timestamped market events to the existing paper engine through an authenticated internal service binding or durable queue. Never let the stream sidecar place trades.
-6. The Python engine retains all multi-timeframe confirmation, spread/liquidity, position sizing, stop/trailing, fee/slippage, and three-open-position rules.
-7. If the stream is stale or disconnected, mark it unhealthy and use the existing REST scan as a fallback; never treat stale data as a fresh entry signal.
+## Implemented reliability behavior
 
-## Required reliability behavior
-
-- Explicit Centrifugo connect and subscribe acknowledgements.
-- Ping/pong response to empty JSON frames within the documented 25-second window.
+- Explicit Centrifugo connect and subscribe commands/acknowledgements.
+- Empty-object ping response.
+- Handshake and heartbeat watchdogs.
 - Exponential reconnect backoff with jitter and resubscription.
-- Event deduplication using channel + publication offset where present, plus event timestamps.
-- Reject malformed payloads, out-of-order candle timestamps, and stale data.
-- Persist/recover watchlist state; do not assume in-memory state survives reconnects or runtime eviction.
-- Rotate/reconnect the outbound socket before the 15-minute outbound-connection residency boundary, then verify actual lifecycle behavior in a deployed test environment before relying on it.
-- Track last-message time, reconnect count, subscription count, dropped/duplicate events, processing latency, and source timestamps.
+- Publication deduplication using channel + offset when present.
+- Reject malformed payloads, stale trades, stale candles, and out-of-order candle timestamps.
+- Durable Object event queue capped at 5,000 watch events; delivery state, retry endpoint, and dropped-event count are observable.
+- Persisted fair cursor for overflow market rotation.
+- 13-minute connection-session rotation to stay below the 15-minute outbound-connection residency boundary.
+- Health snapshot includes connection state, last-message time, eligible/subscribed/deferred counts, pipeline counters, queue depth, and last error.
 
-## Prototype acceptance gates
+## Verification status
 
-1. Unit-test Centrifugo framing, connect/subscribe acknowledgements, ping handling, market-stats parsing, symbol normalization, eligibility filtering, event deduplication, and reconnect state transitions.
-2. Use a local/mock Centrifugo-compatible server for deterministic integration tests.
-3. Verify one market's stats, trades, and 5-minute candle feed before scaling the watchlist.
-4. Measure event-to-analysis latency and verify that no entry can be opened from a surge/watch event alone.
-5. Verify the stream can restart/reconnect without losing eligible-universe discovery or duplicating paper orders.
-6. Only after these pass, propose a separate staging deployment and obtain explicit approval. Do not modify the existing production Worker, cron, D1 schema/data, secrets, or live-trading settings in this prototype.
+Automated tests cover:
+
+- Centrifugo framing, public-channel restrictions, parsing and Rials/Toman conversion.
+- Strict price boundaries and closed-market exclusion.
+- 450-channel capacity and fair overflow rotation.
+- Live trade watch detection and candidate-only candle subscriptions.
+- Deduplication, reconnect, handshake/heartbeat watchdogs.
+- Durable Object control authentication, queueing, and mocked service-binding forwarding.
+- Python stale-event rejection, one-symbol REST re-analysis, D1 state persistence, and paper-only behavior.
+- Python Worker bundle dry-run validation.
+
+**Not yet verified:** a live Nobitex WebSocket session, actual Cloudflare Durable Object lifecycle in the account, real service-binding delivery, end-to-end event-to-analysis latency, and net paper-trading performance from stream-triggered entries. These require a separate staging deployment and must not be inferred from unit tests.
+
+## Deployment boundary
+
+The sidecar config is `realtime/wrangler.jsonc`; it is not referenced by the existing production `wrangler.jsonc`. The branch adds the Python route but does not deploy it.
+
+Before any staging deployment:
+1. Confirm Durable Objects availability and pricing on the account.
+2. Configure a new `STREAM_CONTROL_TOKEN` on the sidecar.
+3. Configure the same new `STREAM_INTERNAL_TOKEN` on the sidecar and Python Worker.
+4. Verify the `PAPER_ENGINE` service binding targets the intended Python Worker.
+5. Deploy only to a separate staging service and validate actual connection, heartbeat, fair rotation, forwarding, D1 persistence, Bale notifications, and queue recovery.
+6. Obtain separate approval before any production integration. Do not enable real orders.
+
+No production Worker, cron, D1 schema/data, secret, or live-trading setting has been changed.
 
 ## Invariants
 
 - Paper trading only; no real exchange orders.
-- `trading_enabled=false` remains enforced.
+- `trading_enabled=false` and stream `entry_authorized=false` remain enforced.
 - Maximum three simultaneous open positions.
 - Starting virtual capital remains 5,000,000 Toman.
 - Eligible-market discovery covers the full IRT universe, not a hard-coded sample.
