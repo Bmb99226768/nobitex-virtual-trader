@@ -1,3 +1,5 @@
+import { parseMarketStatsAll } from "./centrifugo_protocol.js";
+
 const WS_URL = "wss://ws.nobitex.ir/connection/websocket";
 const CHANNEL = "public:market-stats-all";
 const timeoutMs = 20000;
@@ -68,9 +70,17 @@ socket.addEventListener("message", event => {
       return;
     }
     if (frame.push?.channel === CHANNEL) {
+      const parsedMarkets = parseMarketStatsAll(frame.push.pub?.data);
+      const eligible = parsedMarkets.filter(item => item.eligible);
       console.log(JSON.stringify({
         channel: CHANNEL,
         publicationShape: shape(frame.push.pub?.data),
+        parsedIrtMarketCount: parsedMarkets.length,
+        eligibleIrtMarketCount: eligible.length,
+        eligibleSymbolsSample: eligible.slice(0, 20).map(item => item.symbol),
+        samplePricesToman: parsedMarkets.slice(0, 10).map(item => ({
+          symbol: item.symbol, priceToman: item.priceToman, eligible: item.eligible,
+        })),
         hasOffset: frame.push.pub?.offset != null,
       }, null, 2));
       finish(0);
