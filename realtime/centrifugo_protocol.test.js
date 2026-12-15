@@ -27,20 +27,24 @@ test("normalizes Nobitex RLS keys to internal IRT symbols and back", () => {
 
 test("parses market-stats-all, converts Rials to Toman, and enforces strict price bounds", () => {
   const markets = parseMarketStatsAll({
+    "alt-rls": { latest: "25000", volumeSrc: "2", volumeDst: "50000000", dayChange: "3.2" },
     "btc-rls": { latest: "300000000", volumeSrc: "2", volumeDst: "600000000", dayChange: "3.2" },
     "low-rls": { latest: "10000", volumeSrc: "1", volumeDst: "10000" },
     "high-rls": { latest: "5000000", volumeSrc: "1", volumeDst: "10000" },
     "closed-rls": { latest: "120000", volumeSrc: "1", volumeDst: "120000", isClosed: true },
     "eth-usdt": { latest: "1000000", volumeSrc: "1", volumeDst: "10000" },
   });
-  assert.equal(markets.length, 4);
-  assert.equal(markets[0].symbol, "BTCIRT");
-  assert.equal(markets[0].priceToman, 30000000);
-  assert.equal(markets[0].volumeQuoteToman, 60000000);
-  assert.equal(markets[0].eligible, false);
-  assert.equal(markets[1].symbol, "CLOSEDIRT");
+  assert.equal(markets.length, 5);
+  assert.equal(markets[0].symbol, "ALTIRT");
+  assert.equal(markets[0].priceToman, 2500);
+  assert.equal(markets[0].volumeQuoteToman, 5000000);
+  assert.equal(markets[0].eligible, true);
+  assert.equal(markets[1].symbol, "BTCIRT");
+  assert.equal(markets[1].priceToman, 30000000);
   assert.equal(markets[1].eligible, false);
+  assert.equal(markets[2].symbol, "CLOSEDIRT");
   assert.equal(markets[2].eligible, false);
+  assert.equal(markets[3].eligible, false);
 });
 
 test("parses public trades and OHLC candle payloads into Toman", () => {
@@ -57,7 +61,7 @@ test("parses public trades and OHLC candle payloads into Toman", () => {
 
 test("extracts publications and deduplicates by Centrifugo offset", () => {
   const publication = extractPublication({
-    push: { channel: "public:trades-BTCIRT", pub: { offset: 10, data: '{"price":"100000"}' } },
+    push: { channel: "public:trades-btc-rls", pub: { offset: 10, data: '{"price":"100000"}' } },
   });
   assert.equal(publication.data.price, "100000");
   const key = publicationDeduplicationKey(publication);
