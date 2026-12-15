@@ -85,6 +85,7 @@ def _watch_message(event, analysis, ordinary, explosive):
 
 
 def _fill_messages(actions):
+    """Build detailed Bale messages for realtime paper fills and stop advances."""
     messages = []
     for item in actions or []:
         if not isinstance(item, dict):
@@ -92,23 +93,53 @@ def _fill_messages(actions):
         symbol = item.get("symbol") or "نامشخص"
         action = str(item.get("action") or "")
         if action.startswith("buy_"):
-            messages.append(
-                f"🟢 خرید مجازی — {symbol}\n"
-                f"وضعیت: {action.removeprefix('buy_')}\n"
-                f"مقدار: {item.get('quantity')}\n"
-                f"میانگین اجرا: {item.get('average_fill_price')} تومان\n"
-                f"حد ضرر اولیه: {item.get('stop_price')} تومان\n"
+            diagnostics = item.get("stop_diagnostics") or {}
+            stop_distance = diagnostics.get("actual_fill_stop_distance_percent")
+            strategy = "موج انفجاری" if item.get("strategy") == "explosive" else "استراتژی اصلی"
+            message = (
+                f"🟢 خرید مجازی انجام شد — {symbol}\n"
+                f"استراتژی ورود: {strategy}\n"
+                f"وضعیت سفارش: {action.removeprefix('buy_')}\n"
+                f"مقدار پرشده: {item.get('quantity')}\n"
+                f"میانگین قیمت اجرا: {item.get('average_fill_price')} تومان\n"
+                f"ارزش موقعیت: {item.get('position_value_toman')} تومان\n"
+                f"بودجه ریسک: {item.get('risk_budget_toman')} تومان\n"
+                f"زیان برآوردی تا حد ضرر: {item.get('estimated_loss_toman')} تومان\n"
+                f"حد ضرر اولیه: {item.get('stop_price')} تومان"
+                + (f" (فاصله از ورود: {stop_distance}٪)" if stop_distance is not None else "")
+                + "\nهدف سود ثابت ندارد؛ خروج با مدیریت روند و حد ضرر متحرک انجام می‌شود.\n"
                 "هیچ سفارش واقعی به نوبیتکس ارسال نشده است."
             )
+            messages.append(message)
         elif action == "exit_submitted":
             order = item.get("exit_order") or {}
-            if float(order.get("filled_quantity") or 0) > 0:
+            filled = order.get("filled_quantity")
+            if filled and float(filled) > 0:
+                decision = item.get("exit_decision") or {}
+                reason = (
+                    decision.get("reason") or decision.get("action")
+                    or "قاعده خروج یا فعال‌شدن حد ضرر"
+                )
                 messages.append(
-                    f"🔴 فروش مجازی — {symbol}\n"
-                    f"مقدار فروخته‌شده: {order.get('filled_quantity')}\n"
-                    f"میانگین اجرا: {order.get('average_fill_price')} تومان\n"
+                    f"🔴 فروش مجازی انجام شد — {symbol}\n"
+                    f"علت خروج: {reason}\n"
+                    f"وضعیت سفارش: {order.get('status', 'نامشخص')}\n"
+                    f"مقدار فروخته‌شده: {filled}\n"
+                    f"میانگین قیمت اجرا: {order.get('average_fill_price')} تومان\n"
+                    f"کارمزد فروش: {order.get('fees_toman', 'نامشخص')} تومان\n"
+                    f"سود/زیان تحقق‌یافته این خروج: {item.get('realized_pnl_delta_toman', 'نامشخص')} تومان\n"
+                    f"حد ضرر هنگام خروج: {item.get('stop_price', 'نامشخص')} تومان\n"
                     "هیچ سفارش واقعی به نوبیتکس ارسال نشده است."
                 )
+        stop_update = item.get("stop_update") or {}
+        if stop_update.get("notify"):
+            messages.append(
+                f"🛡️ حد ضرر متحرک به‌روزرسانی شد — {symbol}\n"
+                f"حد قبلی: {stop_update.get('previous_stop_price')} تومان\n"
+                f"حد جدید: {stop_update.get('new_stop_price')} تومان\n"
+                f"بهبود حد ضرر: {stop_update.get('improvement_percent')}٪\n"
+                f"وضعیت تریلینگ: {'فعال' if stop_update.get('trailing_active') else 'در انتظار فعال‌سازی'}"
+            )
     return messages
 
 
