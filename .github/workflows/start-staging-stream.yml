@@ -1,0 +1,56 @@
+name: Start Isolated Realtime Staging Stream
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-realtime-staging-control
+  cancel-in-progress: false
+
+jobs:
+  start-staging-stream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
+      STREAM_URL: https://nobitex-realtime-stream.maryam-bahram95.workers.dev
+    steps:
+      - name: Checkout isolated realtime branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/realtime-market-stream-runtime
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Generate and install staging-only secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          INTERNAL_TOKEN="$(openssl rand -hex 32)"
+          CONTROL_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$INTERNAL_TOKEN"
+          echo "::add-mask::$CONTROL_TOKEN"
+
+          printf '%s' "$INTERNAL_TOKEN" | npx --yes wrangler@4 secret put STREAM_INTERNAL_TOKEN --config wrangler.staging.jsonc
+          printf '%s' "$INTERNAL_TOKEN" | npx --yes wrangler@4 secret put STREAM_INTERNAL_TOKEN --config realtime/wrangler.jsonc
+          printf '%s' "$CONTROL_TOKEN" | npx --yes wrangler@4 secret put STREAM_CONTROL_TOKEN --config realtime/wrangler.jsonc
+
+          printf 'Staging-only secret bindings installed. Values are masked and never printed.\n'
+
+      - name: Start the staging stream
+        shell: bash
+        run: |
+          set -euo pipefail
+          INTERNAL_TOKEN="$(openssl rand -hex 32)"
+          CONTROL_TOKEN=""
+          # Secrets were generated in the preceding step and installed in Cloudflare.
+          # Retrieve no secret values from Cloudflare; this step uses the control
+          # token via a job output populated by the dedicated token step below.
