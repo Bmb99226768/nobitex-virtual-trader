@@ -48,6 +48,8 @@ export class MarketStreamPipeline {
     this.clock = clock;
     this.markets = new Map();
     this.trades = new Map();
+    this.dynamicChannels = new Set();
+    this.latestCandles = new Map();
     this.lastAlert = new Map();
     this.plan = { channels: ["public:market-stats-all"], subscribedSymbols: [], deferredSymbols: [] };
     this.counters = { statsSnapshots: 0, trades: 0, candles: 0, malformed: 0, watchEvents: 0 };
@@ -99,6 +101,7 @@ export class MarketStreamPipeline {
       const candle = parseCandle(publication.data, symbol, resolution);
       if (!this.markets.has(candle.symbol)) return { type: "ignored_ineligible_candle", symbol: candle.symbol };
       this.counters.candles += 1;
+      this.latestCandles.set(candle.symbol, candle);
       const event = { type: "candle_update", ...candle, receivedAtMs: nowMs, entry_authorized: false };
       this.onEvent(event);
       return event;
@@ -163,10 +166,23 @@ export class MarketStreamPipeline {
         ? "جهش سریع قیمت در معاملات زنده؛ فقط زیر نظر، بدون مجوز خرید"
         : "شتاب قیمت همراه با افزایش فعالیت معاملات و غلبه نسبی خرید؛ نیازمند تأیید موتور اصلی",
     };
+    this._subscribeCandidateCandle(symbol);
     this.lastAlert.set(symbol, { timestampMs: nowMs, strongestReturn });
     this.counters.watchEvents += 1;
     this.onEvent(event);
     return event;
+  }
+
+  _subscribeCandidateCandle(symbol) {
+    const channel = `public:candle-${symbol}-5`;
+    if (this.dynamicChannels.has(channel)) return;
+    if (this.plan.channels.length + this.dynamicChannels.size >= this.maxChannels) return;
+    this.dynamicChannels.add(channel);
+    this.onChannels([channel], {
+      ...this.plan,
+      channels: [...this.plan.channels, ...this.dynamicChannels],
+      dynamic: true,
+    });
   }
 
   snapshot() {
@@ -174,7 +190,9 @@ export class MarketStreamPipeline {
       eligibleMarketCount: this.markets.size,
       subscribedSymbolCount: this.plan.subscribedSymbols.length,
       deferredSymbols: [...this.plan.deferredSymbols],
-      channels: [...this.plan.channels],
+      channels: [...this.plan.channels, ...this.dynamicChannels],
+      dynamicCandleChannels: this.dynamicChannels.size,
+      latestCandleCount: this.latestCandles.size,
       counters: { ...this.counters },
       entry_authorized: false,
     };
