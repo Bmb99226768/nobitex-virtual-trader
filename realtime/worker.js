@@ -3,6 +3,7 @@ import { MarketStreamPipeline } from "./market_stream_pipeline.js";
 
 const ALARM_ROTATION_MS = 13 * 60 * 1000;
 const MAX_QUEUED_WATCH_EVENTS = 5000;
+const VERIFIED_CONTROL_HEADER = "x-stream-control-verified";
 
 function json(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -51,7 +52,8 @@ export class NobitexStreamCoordinator {
 
   async fetch(request) {
     await this.ready;
-    if (!authorized(request, this.env.STREAM_CONTROL_TOKEN)) {
+    if (request.headers.get(VERIFIED_CONTROL_HEADER) !== "true" &&
+        !authorized(request, this.env.STREAM_CONTROL_TOKEN)) {
       return json({ ok: false, error: "unauthorized" }, 401);
     }
     const url = new URL(request.url);
@@ -306,7 +308,13 @@ export class NobitexStreamCoordinator {
 
 export default {
   async fetch(request, env) {
+    if (!authorized(request, env.STREAM_CONTROL_TOKEN)) {
+      return json({ ok: false, error: "unauthorized" }, 401);
+    }
     const id = env.STREAM_COORDINATOR.idFromName("nobitex-public-markets");
-    return env.STREAM_COORDINATOR.get(id).fetch(request);
+    const headers = new Headers(request.headers);
+    headers.set(VERIFIED_CONTROL_HEADER, "true");
+    const internalRequest = new Request(request, { headers });
+    return env.STREAM_COORDINATOR.get(id).fetch(internalRequest);
   },
 };
