@@ -10,10 +10,16 @@ This is a separate Cloudflare Worker and SQLite-backed Durable Object. It is int
 - Respects the 450-subscription-per-connection limit. If the universe exceeds the channel budget, all markets remain visible through the market-stats stream and overflow symbols are reported for a later rotation.
 - Responds to empty-object ping frames, deduplicates publications, reconnects with exponential backoff, and rotates the outbound connection before the documented 15-minute Durable Object residency boundary.
 - Emits bounded `market_watch` events only. Every event explicitly has `entry_authorized: false`.
+- Forwards each watch event through the `PAPER_ENGINE` service binding to the Python Worker route `POST /internal/market-watch`. The Python handler re-fetches current public market data, re-runs the complete multi-timeframe analysis and paper execution gates, and persists only virtual portfolio changes.
 
 ## Control API
 
-All endpoints require `Authorization: Bearer <STREAM_CONTROL_TOKEN>`.
+All control endpoints require `Authorization: Bearer <STREAM_CONTROL_TOKEN>`.
+
+The sidecar also requires:
+- A `PAPER_ENGINE` service binding to the existing `nobitex-virtual-trader` Worker.
+- A `STREAM_INTERNAL_TOKEN` secret on both Workers. The sidecar sends it only over the internal service binding; the Python Worker checks it before processing a watch event.
+- The Python Worker still requires its existing D1 and Bale bindings/secrets.
 
 - `POST /start` — start or recover the stream.
 - `POST /stop` — stop the stream and clear its alarm.
@@ -22,7 +28,7 @@ All endpoints require `Authorization: Bearer <STREAM_CONTROL_TOKEN>`.
 - `GET /events?after=<sequence>&limit=<1..1000>` — read queued early-watch events.
 - `POST /ack` with JSON `{"through_sequence":123}` — acknowledge consumed events.
 
-The event queue is bounded to 5,000 watch events. The response exposes dropped-event counts; consumers must check this value and recover rather than assuming a lossless queue.
+The event queue is bounded to 5,000 watch events. Each record exposes `delivery_status` and a bounded paper-engine result. `/ack` removes only delivered records. `POST /retry` retries pending/failed records. The response exposes dropped-event counts; consumers must check this value and recover rather than assuming a lossless queue.
 
 ## Local validation
 
@@ -34,14 +40,14 @@ node --test realtime/*.test.js
 
 ## Deployment boundary
 
-This sidecar is **not deployed** and is not connected to the existing paper-trading engine yet. The separate config `realtime/wrangler.jsonc` is intentionally not referenced by the production `wrangler.jsonc`.
+This sidecar and the Python `/internal/market-watch` handler are committed to this isolated branch but **neither is deployed**. The separate config `realtime/wrangler.jsonc` is intentionally not referenced by the production `wrangler.jsonc`.
 
 Before any deployment:
 1. Confirm Durable Objects availability/pricing on the account.
-2. Set a new random `STREAM_CONTROL_TOKEN` secret for this separate Worker.
-3. Deploy only this sidecar as a staging service.
-4. Verify actual Nobitex connection, heartbeat, initial market snapshot, reconnect/rotation, queue persistence, and dropped-event metrics.
-5. Build and test the authenticated consumer bridge into the Python analysis engine.
+2. Set new random `STREAM_CONTROL_TOKEN` and `STREAM_INTERNAL_TOKEN` secrets on the sidecar; set the matching `STREAM_INTERNAL_TOKEN` on the Python Worker.
+3. Verify the `PAPER_ENGINE` service binding points to the intended Python Worker.
+4. Deploy only the sidecar and Python route to a separate staging environment, not the existing production Worker.
+5. Verify actual Nobitex connection, heartbeat, initial market snapshot, reconnect/rotation, authenticated event forwarding, D1 persistence, Bale notifications, and dropped-event metrics.
 6. Only after a separate approval, consider production integration. Do not enable real orders.
 
 No account, wallet, private channel, D1, or exchange order API is used.
