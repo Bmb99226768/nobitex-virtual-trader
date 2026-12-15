@@ -160,6 +160,20 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
     if not base.startswith("https://") or not secret:
         raise RunnerError("CLOUDFLARE_STATE_URL and CLOUDFLARE_STATE_TOKEN are required")
     timestamp = int(time.time() if now is None else now)
+    # The pause switch is shared with the Cloudflare Worker and realtime
+    # stream path. Fail closed if its durable state cannot be verified.
+    control = request_json(f"{base}/internal/control", token=secret)
+    if not isinstance(control, dict) or not isinstance(control.get("paused"), bool):
+        raise RunnerError("Runtime control endpoint returned an invalid pause state")
+    if control["paused"]:
+        summary = {
+            "ok": True, "mode": "paper_analysis_only", "trading_enabled": False,
+            "paused": True, "status": "paused",
+            "scan_started": False, "alerts_sent": 0, "paper_orders_executed": 0,
+            "reason": "Trader is paused; no market scan, paper execution, or Bale notification was performed.",
+        }
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return summary
     state = request_json(f"{base}/internal/state", token=secret)
     if not isinstance(state.get("version"), int) or not isinstance(state.get("broker_snapshot"), dict):
         raise RunnerError("State bridge response is missing broker version or snapshot")
