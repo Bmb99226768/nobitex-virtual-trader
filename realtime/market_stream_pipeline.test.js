@@ -85,13 +85,38 @@ test("does not promote an ineligible market or authorize a trade", () => {
 test("normalizes live 5-minute candle updates without treating them as entry approval", () => {
   const events = [];
   const pipeline = new MarketStreamPipeline({ onEvent: event => events.push(event) });
-  pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, 1000000);
+  const nowMs = 1_800_000_100_000;
+  pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, nowMs);
   const candle = pipeline.handlePublication({
     channel: "public:candle-AAAIRT-5",
-    data: { t: 999900, o: 120000, h: 122000, l: 119000, c: 121000, v: 50 },
-  }, 1000100);
+    data: { t: 1_800_000_000, o: 120000, h: 122000, l: 119000, c: 121000, v: 50 },
+  }, nowMs);
   assert.equal(candle.type, "candle_update");
   assert.equal(candle.close, 12100);
   assert.equal(candle.entry_authorized, false);
   assert.equal(events.at(-1).type, "candle_update");
+});
+
+test("rejects stale trades and out-of-order candle updates", () => {
+  const pipeline = new MarketStreamPipeline();
+  const nowMs = 1_800_000_100_000;
+  pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, nowMs);
+
+  const staleTrade = pipeline.handlePublication({
+    channel: "public:trades-AAAIRT",
+    data: { price: "120000", time: nowMs - 121_000, type: "buy", volume: "1" },
+  }, nowMs);
+  assert.equal(staleTrade.type, "ignored_stale_trade");
+
+  const first = pipeline.handlePublication({
+    channel: "public:candle-AAAIRT-5",
+    data: { t: 1_800_000_000, o: 120000, h: 121000, l: 119000, c: 120500, v: 10 },
+  }, nowMs);
+  assert.equal(first.type, "candle_update");
+
+  const older = pipeline.handlePublication({
+    channel: "public:candle-AAAIRT-5",
+    data: { t: 1_799_999_900, o: 120000, h: 121000, l: 119000, c: 120400, v: 9 },
+  }, nowMs);
+  assert.equal(older.type, "ignored_out_of_order_candle");
 });
