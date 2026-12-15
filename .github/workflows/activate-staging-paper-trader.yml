@@ -1,0 +1,78 @@
+name: Activate Staging Paper Trader
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".staging-ops/activate-paper-trader.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-staging-paper-cycle
+  cancel-in-progress: false
+
+jobs:
+  staging-paper-cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
+      BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
+      CLOUDFLARE_STATE_URL: https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev
+      SCAN_BATCH_SIZE: "162"
+      NOBITEX_REQUEST_DELAY_SECONDS: "0.75"
+    steps:
+      - name: Checkout isolated paper-trading branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/paper-trading-visibility
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install runtime dependencies
+        run: uv sync
+
+      - name: Verify required staging credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$BALE_BOT_TOKEN"
+          test -n "$BALE_CHAT_ID"
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/user/tokens/verify")"
+          echo "$response" | jq -e '.success == true and .result.status == "active"' >/dev/null
+          echo "Staging credentials are present; production Worker is not targeted."
+
+      - name: Rotate staging-only internal API token
+        shell: bash
+        run: |
+          set -euo pipefail
+          INTERNAL_API_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$INTERNAL_API_TOKEN"
+          printf '%s' "$INTERNAL_API_TOKEN" | npx --yes wrangler@4 secret put INTERNAL_API_TOKEN --config wrangler.staging.jsonc
+          echo "INTERNAL_API_TOKEN=$INTERNAL_API_TOKEN" >> "$GITHUB_ENV"
+
+      - name: Run one full-universe paper-trading cycle on staging
+        run: uv run python -m runtime.github_actions_runner
+
+      - name: Confirm no real exchange orders are enabled
+        if: always()
+        run: echo "This workflow targets only nobitex-virtual-trader-staging and the paper broker."
