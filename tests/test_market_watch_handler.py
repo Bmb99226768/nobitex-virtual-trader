@@ -57,6 +57,52 @@ class FakeMarketClient:
 
 
 class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
+    def test_realtime_paper_fill_messages_include_risk_stop_and_realized_pnl(self):
+        from runtime.market_watch_handler import _fill_messages
+
+        messages = _fill_messages([
+            {
+                "symbol": "AAAIRT",
+                "action": "buy_filled",
+                "quantity": "10",
+                "average_fill_price": "12000",
+                "stop_price": "11700",
+                "strategy": "explosive",
+                "position_value_toman": 120000,
+                "risk_budget_toman": 100000,
+                "estimated_loss_toman": 98000,
+                "stop_diagnostics": {"actual_fill_stop_distance_percent": 2.5},
+            },
+            {
+                "symbol": "AAAIRT",
+                "action": "exit_submitted",
+                "realized_pnl_delta_toman": "12500",
+                "exit_order": {
+                    "status": "filled",
+                    "filled_quantity": "10",
+                    "average_fill_price": "12250",
+                    "fees_toman": "306.25",
+                },
+            },
+            {
+                "symbol": "AAAIRT",
+                "action": "holding",
+                "stop_update": {
+                    "notify": True,
+                    "previous_stop_price": "11700",
+                    "new_stop_price": "11900",
+                    "improvement_percent": 1.7094,
+                    "trailing_active": True,
+                },
+            },
+        ])
+        self.assertEqual(len(messages), 3)
+        self.assertIn("استراتژی ورود: موج انفجاری", messages[0])
+        self.assertIn("فاصله از ورود: 2.5٪", messages[0])
+        self.assertIn("هدف سود ثابت ندارد", messages[0])
+        self.assertIn("سود/زیان تحقق‌یافته این خروج: 12500 تومان", messages[1])
+        self.assertIn("حد جدید: 11900 تومان", messages[2])
+
     def test_rejects_stale_or_order_authorizing_stream_events(self):
         with self.assertRaises(MarketWatchEventError):
             validate_market_watch_event(watch_event(1_800_000_000_000, timestampMs=1), now_ms=1_800_000_000_000)
