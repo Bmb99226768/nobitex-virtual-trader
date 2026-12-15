@@ -74,7 +74,20 @@ test("Durable Object authenticates control, starts public stream, queues watch e
   globalThis.WebSocket = FakeSocket;
   try {
     const ctx = context();
-    const coordinator = new NobitexStreamCoordinator(ctx, { STREAM_CONTROL_TOKEN: "secret" });
+    const forwarded = [];
+    const env = {
+      STREAM_CONTROL_TOKEN: "secret",
+      STREAM_INTERNAL_TOKEN: "internal",
+      PAPER_ENGINE: {
+        async fetch(request) {
+          forwarded.push(await request.json());
+          return new Response(JSON.stringify({ ok: true, processed: true, paper_orders_executed: 0 }), {
+            status: 200, headers: { "content-type": "application/json" },
+          });
+        },
+      },
+    };
+    const coordinator = new NobitexStreamCoordinator(ctx, env);
 
     const denied = await coordinator.fetch(request("/health", { token: "" }));
     assert.equal(denied.status, 401);
@@ -105,11 +118,15 @@ test("Durable Object authenticates control, starts public stream, queues watch e
       }, i + 2));
     }
 
+    await new Promise(resolve => setTimeout(resolve, 0));
     const read = await coordinator.fetch(request("/events?after=0&limit=10"));
     const payload = await read.json();
     assert.equal(payload.events.length, 1);
     assert.equal(payload.events[0].type, "market_watch");
     assert.equal(payload.events[0].entry_authorized, false);
+    assert.equal(payload.events[0].delivery_status, "delivered");
+    assert.equal(forwarded.length, 1);
+    assert.equal(forwarded[0].entry_authorized, false);
 
     const ack = await coordinator.fetch(request("/ack", {
       method: "POST", body: { through_sequence: payload.events[0].sequence },
