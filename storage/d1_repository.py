@@ -386,6 +386,8 @@ class D1PaperRepository:
             "wave_states_updated": len(changed_wave_states),
             "scan_cursor_updated": cursor_changed,
         }
+        if event_metadata:
+            event_payload.update(event_metadata)
         statements.append(self.db.prepare(
             "INSERT INTO runtime_events (event_type, symbol, payload_json, created_at) "
             "VALUES (?, NULL, ?, ?)"
