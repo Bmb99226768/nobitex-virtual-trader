@@ -100,7 +100,7 @@ def _send_bale(message, *, token, chat_id, timeout=15):
 
 
 def _paper_trade_messages(actions):
-    """Build Bale notifications only for simulated buy/sell fills."""
+    """Build auditable Bale notifications for simulated fills and meaningful stop advances."""
     messages = []
     for item in actions or []:
         if not isinstance(item, dict):
@@ -108,17 +108,25 @@ def _paper_trade_messages(actions):
         symbol = str(item.get("symbol") or "نامشخص")
         action = str(item.get("action") or "")
         if action.startswith("buy_"):
-            side = "خرید مجازی"
-            order_status = action.removeprefix("buy_")
-            qty = item.get("quantity")
-            price = item.get("average_fill_price")
             stop = item.get("stop_price")
+            diagnostics = item.get("stop_diagnostics") or {}
+            stop_distance = diagnostics.get("actual_fill_stop_distance_percent")
+            strategy = "موج انفجاری" if item.get("strategy") == "explosive" else "استراتژی اصلی"
+            target_note = (
+                "هدف سود ثابت ندارد؛ خروج با مدیریت روند، حد ضرر متحرک و نشانه‌های برگشت انجام می‌شود."
+            )
             message = (
-                f"🟢 {side} انجام شد — {symbol}\n"
-                f"وضعیت سفارش: {order_status}\n"
-                f"مقدار پرشده: {qty}\n"
-                f"میانگین قیمت اجرا: {price} تومان\n"
-                f"حد ضرر اولیه: {stop} تومان\n"
+                f"🟢 خرید مجازی انجام شد — {symbol}\n"
+                f"استراتژی ورود: {strategy}\n"
+                f"وضعیت سفارش: {action.removeprefix('buy_')}\n"
+                f"مقدار پرشده: {item.get('quantity')}\n"
+                f"میانگین قیمت اجرا: {item.get('average_fill_price')} تومان\n"
+                f"ارزش موقعیت: {item.get('position_value_toman')} تومان\n"
+                f"بودجه ریسک این معامله: {item.get('risk_budget_toman')} تومان\n"
+                f"زیان برآوردی تا حد ضرر: {item.get('estimated_loss_toman')} تومان\n"
+                f"حد ضرر اولیه: {stop} تومان"
+                + (f" (فاصله از ورود: {stop_distance}٪)" if stop_distance is not None else "")
+                + f"\n{target_note}\n"
                 "این معامله کاملاً مجازی است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
             )
             messages.append({"symbol": symbol, "message": message})
@@ -127,15 +135,34 @@ def _paper_trade_messages(actions):
             filled = order.get("filled_quantity")
             if not filled or float(filled) <= 0:
                 continue
-            status = str(order.get("status") or "نامشخص")
-            price = order.get("average_fill_price")
+            decision = item.get("exit_decision") or {}
+            reason = (
+                decision.get("reason")
+                or decision.get("action")
+                or ("فعال‌شدن حد ضرر یا قاعده مدیریت موقعیت" if item.get("stop_exit_triggered") else "قاعده خروج استراتژی")
+            )
             message = (
                 f"🔴 فروش مجازی انجام شد — {symbol}\n"
-                f"وضعیت سفارش: {status}\n"
+                f"علت خروج: {reason}\n"
+                f"وضعیت سفارش: {order.get('status', 'نامشخص')}\n"
                 f"مقدار فروخته‌شده: {filled}\n"
-                f"میانگین قیمت اجرا: {price} تومان\n"
-                f"حد ضرر ثبت‌شده: {item.get('stop_price')} تومان\n"
+                f"میانگین قیمت اجرا: {order.get('average_fill_price')} تومان\n"
+                f"کارمزد فروش: {order.get('fees_toman', 'نامشخص')} تومان\n"
+                f"سود/زیان تحقق‌یافته این خروج: {item.get('realized_pnl_delta_toman', 'نامشخص')} تومان\n"
+                f"حد ضرر هنگام خروج: {item.get('stop_price', 'نامشخص')} تومان\n"
                 "این خروج شبیه‌سازی شده است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
+            )
+            messages.append({"symbol": symbol, "message": message})
+
+        stop_update = item.get("stop_update") or {}
+        if stop_update.get("notify"):
+            message = (
+                f"🛡️ حد ضرر متحرک به‌روزرسانی شد — {symbol}\n"
+                f"حد قبلی: {stop_update.get('previous_stop_price')} تومان\n"
+                f"حد جدید: {stop_update.get('new_stop_price')} تومان\n"
+                f"بهبود حد ضرر: {stop_update.get('improvement_percent')}٪\n"
+                f"وضعیت تریلینگ: {'فعال' if stop_update.get('trailing_active') else 'در انتظار فعال‌سازی'}\n"
+                "حد ضرر فقط در جهت محافظت از موقعیت جابه‌جا می‌شود؛ قیمت اجرای نهایی به عمق سفارش‌های خرید بستگی دارد."
             )
             messages.append({"symbol": symbol, "message": message})
     return messages
@@ -292,22 +319,32 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         str(item.get("symbol", "")).upper(): item
         for item in execution.get("actions", []) if isinstance(item, dict)
     }
-    entry_diagnostics = []
+    # Keep a compact decision record for EVERY successfully analyzed market.
+    # This is diagnostic only: it never changes entry gates or order execution.
+    market_diagnostics = []
     for row in scan.get("results", []):
         analysis = row.get("analysis") or {}
         ordinary = row.get("ordinary_opportunity") or {}
         explosive = row.get("explosive_opportunity") or {}
         setup = analysis.get("setup") or {}
         fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
-        if not (
-            explosive.get("stage") == "explosive_entry_candidate"
-            or setup.get("stage") == "momentum_alert"
-            or fast.get("early_impulse") is True
-        ):
-            continue
+        frames = analysis.get("timeframes") or {}
+        timeframe_diagnostics = {}
+        for timeframe in ("5m", "15m", "1h", "4h"):
+            frame = frames.get(timeframe) or {}
+            structure = frame.get("market_structure") or {}
+            timeframe_diagnostics[timeframe] = {
+                "status": frame.get("status"),
+                "structure": structure.get("status"),
+                "rsi14": frame.get("rsi14"),
+                "rvol20": frame.get("rvol20"),
+            }
         symbol = str(row.get("symbol", "")).upper()
-        entry_diagnostics.append({
+        market_diagnostics.append({
             "symbol": symbol,
+            "price_toman": row.get("price_toman"),
+            "day_change_percent": row.get("day_change_percent"),
+            "analysis_status": analysis.get("status"),
             "ordinary_stage": ordinary.get("stage"),
             "ordinary_score": ordinary.get("score"),
             "ordinary_reasons": ordinary.get("reasons") or [],
@@ -315,7 +352,8 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
             "explosive_stage": explosive.get("stage"),
             "explosive_reasons": explosive.get("reasons") or [],
             "setup_stage": setup.get("stage"),
-            "setup_entry_context": setup.get("entry_context") or {},
+            "setup_reasons": setup.get("reasons") or [],
+            "timeframes": timeframe_diagnostics,
             "fast_momentum": {
                 "early_impulse": fast.get("early_impulse"),
                 "volume_demand_confirmed": fast.get("volume_demand_confirmed"),
@@ -323,6 +361,13 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
             },
             "paper_action": action_by_symbol.get(symbol),
         })
+    # Retain the former focused list for quick review of promising setups.
+    entry_diagnostics = [
+        item for item in market_diagnostics
+        if item.get("explosive_stage") == "explosive_entry_candidate"
+        or item.get("setup_stage") == "momentum_alert"
+        or (item.get("fast_momentum") or {}).get("early_impulse") is True
+    ]
 
     summary = {
         "ok": True,
@@ -338,6 +383,8 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "request_metrics": scan.get("request_metrics", {}),
         "slowest_symbols": scan.get("slowest_symbols", []),
         "entry_diagnostics": entry_diagnostics[:12],
+        "market_diagnostics": market_diagnostics,
+        "market_diagnostics_count": len(market_diagnostics),
         "ordinary_entry_stages": ordinary_stages,
         "explosive_stages": explosive_stages,
         "state_version": saved.get("version"),
