@@ -78,7 +78,7 @@ jobs:
               -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
             if [ "$health_code" = "200" ]; then
               health="$(cat /tmp/staging-health.json)"
-              echo "$health" | jq '{connected, stale, eligible_market_count: .pipeline.eligibleMarketCount, subscribed_market_count: .pipeline.subscribedSymbolCount, last_message_at: .lastMessageAt, last_error: .lastError}'
+              echo "$health" | jq '{connected, stale, eligible_market_count: .pipeline.eligibleMarketCount, subscribed_market_count: .pipeline.subscribedSymbolCount, stats_snapshots: .pipeline.counters.statsSnapshots, trades_received: .pipeline.counters.trades, stream_client_state: .stream.clientState, subscribed_channels: .stream.subscribedChannelCount, pending_subscriptions: .stream.pendingSubscriptionCount, last_message_at: .lastMessageAt, last_error: .lastError}'
               if echo "$health" | jq -e '.ok == true and .connected == true and .stale == false and (.pipeline.eligibleMarketCount // 0) > 0 and (.pipeline.subscribedSymbolCount // 0) > 0' >/dev/null; then
                 echo "Realtime staging stream is connected and receiving eligible Nobitex markets."
                 exit 0
