@@ -80,7 +80,7 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
             or (r4 is not None and r4 >= 12.0)
             or (r5 is not None and r5 >= 18.0)
             or (r6 is not None and r6 >= 25.0)
-        ) and not (fast_surge_watch or fast_impulse)
+         ) and not fast_surge_watch
         alert_type = (
             "wave_surge_watch" if fast_surge_watch and not fast_impulse
             else "wave_acceleration_late" if late_stage else "wave_start"

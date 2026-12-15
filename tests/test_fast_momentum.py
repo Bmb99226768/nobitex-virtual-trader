@@ -64,5 +64,44 @@ class FastMomentumVolumeTests(unittest.TestCase):
         self.assertFalse(result["early_impulse"])
 
 
+    def test_surge_watch_detects_high_volume_wick_without_buy_confirmation(self):
+        rows = []
+        for i in range(20):
+            rows.append({
+                "time": 1_800_000_000 + i * 300,
+                "open": 100.0, "high": 100.1, "low": 99.9,
+                "close": 100.0, "volume": 100.0,
+            })
+        rows[-1].update({"high": 112.0, "volume": 1000.0})
+        result = analyze_fast_momentum(rows)
+        self.assertTrue(result["surge_watch"])
+        self.assertFalse(result["early_impulse"])
+        self.assertFalse(result["volume_demand_confirmed"])
+        self.assertEqual(result["surge_reference_price"], 112.0)
+
+    def test_positive_volume_baseline_confirms_continuation_after_initial_spike(self):
+        rows = []
+        for i in range(25):
+            rows.append({
+                "time": 1_800_000_000 + i * 300,
+                "open": 100.0, "high": 100.1, "low": 99.9,
+                "close": 100.0, "volume": 100.0,
+            })
+        updates = {
+            19: (100.0, 100.6, 99.9, 100.5, 500.0),
+            20: (100.5, 100.6, 100.3, 100.4, 500.0),
+            21: (100.4, 101.1, 100.3, 101.0, 500.0),
+            22: (101.0, 103.1, 100.9, 103.0, 300.0),
+            23: (103.0, 103.1, 102.8, 102.9, 300.0),
+            24: (102.9, 106.1, 102.8, 106.0, 450.0),
+        }
+        for i, values in updates.items():
+            rows[i].update(dict(zip(("open", "high", "low", "close", "volume"), values)))
+        result = analyze_fast_momentum(rows)
+        self.assertGreaterEqual(result["rvol5m_positive"], 1.8)
+        self.assertLess(result["volume_trend_ratio_3v3"], 1.2)
+        self.assertTrue(result["volume_demand_confirmed"])
+        self.assertTrue(result["early_impulse"])
+
 if __name__ == "__main__":
     unittest.main()

@@ -130,5 +130,32 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertEqual(report["errors"][0]["stage"], "entry")
 
 
+    def test_guarded_early_explosive_candidate_can_open_paper_position(self):
+        broker = PaperBroker()
+        row = market_row("watch")
+        row["explosive_opportunity"] = {"stage": "explosive_entry_candidate"}
+        row["analysis"]["setup"] = {
+            "stage": "momentum_alert",
+            "entry_context": {
+                "five_minute_uptrend": True,
+                "fifteen_minute_uptrend": True,
+                "hourly_context_up": True,
+                "hourly_live_bullish": True,
+                "four_hour_not_downtrend": True,
+                "fast_impulse": True,
+                "volume_demand_confirmed": True,
+            },
+        }
+        row["analysis"]["short_wave"] = {"fast_momentum": {
+            "early_impulse": True, "volume_demand_confirmed": True,
+        }}
+        report = execute_paper_cycle(
+            broker, {"results": [row]}, timestamp=11,
+            config=PaperExecutionConfig(fee_rate=0.001),
+        )
+        self.assertEqual(report["paper_orders_executed"], 1)
+        self.assertEqual(broker.positions["AAAIRT"].strategy, "explosive")
+        self.assertEqual(report["actions"][0]["strategy"], "explosive")
+
 if __name__ == "__main__":
     unittest.main()
