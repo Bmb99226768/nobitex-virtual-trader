@@ -44,9 +44,27 @@ jobs:
           printf '%s' "$INTERNAL_TOKEN" | npx --yes wrangler@4 secret put STREAM_INTERNAL_TOKEN --config realtime/wrangler.jsonc
           printf '%s' "$CONTROL_TOKEN" | npx --yes wrangler@4 secret put STREAM_CONTROL_TOKEN --config realtime/wrangler.jsonc
 
-          start_response="$(curl --fail-with-body --silent --show-error -X POST "$STREAM_URL/start" \
-            -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json")"
-          echo "$start_response" | jq '{ok, running, connected, stale}'
+          # Secret deployments can take a short time to propagate to workers.dev.
+          start_code="000"
+          for attempt in $(seq 1 10); do
+            start_code="$(curl --silent --show-error -o /tmp/staging-start.json -w '%{http_code}' -X POST "$STREAM_URL/start" \
+              -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
+            if [ "$start_code" = "202" ] || [ "$start_code" = "200" ]; then
+              echo "Staging start endpoint accepted the request."
+              break
+            fi
+            if [ "$start_code" != "401" ]; then
+              echo "Unexpected start HTTP status: $start_code"
+              cat /tmp/staging-start.json || true
+              exit 1
+            fi
+            sleep 3
+          done
+          if [ "$start_code" != "202" ] && [ "$start_code" != "200" ]; then
+            echo "Staging control authentication did not become active; HTTP $start_code"
+            cat /tmp/staging-start.json || true
+            exit 1
+          fi
 
           for attempt in $(seq 1 12); do
             health="$(curl --fail-with-body --silent --show-error "$STREAM_URL/health" \
