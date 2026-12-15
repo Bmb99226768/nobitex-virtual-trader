@@ -28,14 +28,17 @@ test("parses market-stats-all, converts Rials to Toman, and enforces strict pric
     "btc-irt": { latest: "300000000", volumeSrc: "2", volumeDst: "600000000", dayChange: "3.2" },
     "low-irt": { latest: "10000", volumeSrc: "1", volumeDst: "10000" },
     "high-irt": { latest: "5000000", volumeSrc: "1", volumeDst: "10000" },
+    "closed-irt": { latest: "120000", volumeSrc: "1", volumeDst: "120000", isClosed: true },
     "eth-usdt": { latest: "1000000", volumeSrc: "1", volumeDst: "10000" },
   });
-  assert.equal(markets.length, 3);
+  assert.equal(markets.length, 4);
   assert.equal(markets[0].symbol, "BTCIRT");
   assert.equal(markets[0].priceToman, 30000000);
   assert.equal(markets[0].volumeQuoteToman, 60000000);
   assert.equal(markets[0].eligible, false);
+  assert.equal(markets[1].symbol, "CLOSEDIRT");
   assert.equal(markets[1].eligible, false);
+  assert.equal(markets[2].eligible, false);
 });
 
 test("parses public trades and OHLC candle payloads into Toman", () => {
