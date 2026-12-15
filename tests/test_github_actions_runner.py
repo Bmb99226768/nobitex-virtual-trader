@@ -195,6 +195,8 @@ class RunnerTests(unittest.TestCase):
 
         def request_json(url, *, method="GET", token, payload=None, timeout=20):
             calls.append((method, payload))
+            if url.endswith("/internal/control"):
+                return {"ok": True, "paused": False}
             if method == "GET":
                 return state
             self.assertEqual(payload["wave_states"]["AAAIRT"], previous)
@@ -246,6 +248,8 @@ class RunnerTests(unittest.TestCase):
 
         def request_json(url, *, method="GET", token, payload=None, timeout=20):
             calls.append((method, url, payload))
+            if url.endswith("/internal/control"):
+                return {"ok": True, "paused": False}
             if method == "GET":
                 return state
             self.assertEqual(payload["expected_version"], 0)
