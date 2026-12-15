@@ -51,6 +51,7 @@ test("connects, subscribes, answers pings, deduplicates pushes, and reconnects",
   const timers = new FakeTimers();
   const publications = [];
   const states = [];
+  const activities = [];
   const client = new CentrifugoClient({
     webSocketFactory: url => {
       const socket = new FakeSocket(url);
@@ -62,6 +63,7 @@ test("connects, subscribes, answers pings, deduplicates pushes, and reconnects",
     rotateAfterMs: 780000,
     onPublication: item => publications.push(item),
     onState: item => states.push(item.state),
+    onActivity: item => activities.push(item.lastMessageAt),
   });
 
   client.start(["public:market-stats-all", "public:trades-BTCIRT"]);
@@ -84,6 +86,7 @@ test("connects, subscribes, answers pings, deduplicates pushes, and reconnects",
   sockets[0].message(push);
   assert.equal(publications.length, 1);
   assert.equal(publications[0].data.price, "100000");
+  assert.ok(activities.length >= 5);
 
   sockets[0].close(1006, "network lost");
   assert.equal(client.state, "reconnecting");
@@ -103,4 +106,43 @@ test("rejects private channels and subscriptions above the connection cap", () =
   client.start(["public:market-stats-all", "public:trades-BTCIRT"]);
   assert.throws(() => client.addChannels(["public:candle-BTCIRT-5"]), /cap exceeded/);
   client.stop();
+});
+
+test("handshake and heartbeat timeouts fail closed and schedule reconnect", () => {
+  const sockets = [];
+  const timers = new FakeTimers();
+  const client = new CentrifugoClient({
+    webSocketFactory: url => {
+      const socket = new FakeSocket(url);
+      sockets.push(socket);
+      return socket;
+    },
+    timers,
+    random: () => 0,
+    handshakeTimeoutMs: 10000,
+    heartbeatTimeoutMs: 75000,
+  });
+  client.start(["public:market-stats-all"]);
+  sockets[0].open();
+  timers.runSoonest();
+  assert.equal(client.state, "reconnecting");
+  client.stop();
+
+  const secondTimers = new FakeTimers();
+  const secondSockets = [];
+  const second = new CentrifugoClient({
+    webSocketFactory: url => {
+      const socket = new FakeSocket(url);
+      secondSockets.push(socket);
+      return socket;
+    },
+    timers: secondTimers,
+    random: () => 0,
+  });
+  second.start(["public:market-stats-all"]);
+  secondSockets[0].open();
+  secondSockets[0].message('{"id":1,"connect":{"client":"heartbeat-test"}}');
+  secondTimers.runSoonest();
+  assert.equal(second.state, "reconnecting");
+  second.stop();
 });
