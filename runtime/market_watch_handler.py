@@ -214,6 +214,8 @@ async def process_market_watch_event(
         "broker_snapshot": broker.snapshot(),
         "wave_states": wave_states,
         "last_scanned_symbol": state.get("last_scanned_symbol"),
+        "event_type": "realtime_market_watch",
+        "event_metadata": {"stream_event_id": stream_event_id, "symbol": symbol},
     })
     if saved.get("saved") is not True:
         return {
