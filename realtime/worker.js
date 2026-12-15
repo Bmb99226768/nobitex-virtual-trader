@@ -311,10 +311,17 @@ export default {
     if (!authorized(request, env.STREAM_CONTROL_TOKEN)) {
       return json({ ok: false, error: "unauthorized" }, 401);
     }
-    const id = env.STREAM_COORDINATOR.idFromName("nobitex-public-markets");
+    const path = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
+    const legacyStop = path === "/stop-legacy" && request.method === "POST";
+    const coordinatorName = legacyStop
+      ? "nobitex-public-markets"
+      : "nobitex-public-markets-v2";
+    const id = env.STREAM_COORDINATOR.idFromName(coordinatorName);
     const headers = new Headers(request.headers);
     headers.set(VERIFIED_CONTROL_HEADER, "true");
-    const internalRequest = new Request(request, { headers });
+    const internalRequest = legacyStop
+      ? new Request(new URL("/stop", request.url), { method: "POST", headers })
+      : new Request(request, { headers });
     return env.STREAM_COORDINATOR.get(id).fetch(internalRequest);
   },
 };
