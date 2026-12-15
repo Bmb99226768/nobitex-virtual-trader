@@ -21,6 +21,12 @@ def validate_state_payload(payload):
         raise StateBridgeError("request body is missing required fields")
     version = payload["expected_version"]
     timestamp = payload["timestamp"]
+    event_type = payload.get("event_type", "github_actions_cycle")
+    if event_type not in {"github_actions_cycle", "realtime_market_watch"}:
+        raise StateBridgeError("unsupported state event type")
+    event_metadata = payload.get("event_metadata", {})
+    if not isinstance(event_metadata, dict):
+        raise StateBridgeError("event_metadata must be an object")
     if not isinstance(version, int) or isinstance(version, bool) or version < 0:
         raise StateBridgeError("expected_version must be a non-negative integer")
     if not isinstance(timestamp, int) or isinstance(timestamp, bool) or timestamp <= 0:
