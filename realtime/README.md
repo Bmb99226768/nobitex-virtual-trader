@@ -46,11 +46,12 @@ This sidecar and the Python `/internal/market-watch` handler are committed to th
 
 Before any deployment:
 1. Confirm Durable Objects availability/pricing on the account.
-2. Provision a separate staging D1 database and a staging Python Worker named `nobitex-virtual-trader-staging`; do not reuse the production D1 database.
-3. Set new random `STREAM_CONTROL_TOKEN` and `STREAM_INTERNAL_TOKEN` secrets on the sidecar; set the matching `STREAM_INTERNAL_TOKEN` on the staging Python Worker.
-4. Verify the `PAPER_ENGINE` service binding targets only `nobitex-virtual-trader-staging`.
-5. Deploy the Python Worker and sidecar only to the separate staging environment.
-6. Verify actual Nobitex connection, heartbeat, initial market snapshot, reconnect/rotation, authenticated event forwarding, D1 persistence, safe notification behavior, and dropped-event metrics.
-7. Only after a separate approval, consider production integration. Do not enable real orders.
+2. Create a new staging D1 database, copy `wrangler.staging.template.jsonc` to a deployment config, and replace its database ID with the new staging database ID. Apply migrations only to that staging database.
+3. Deploy the Python Worker with that staging config as `nobitex-virtual-trader-staging`; do not reuse the production D1 database or production Cron.
+4. Set new random `STREAM_CONTROL_TOKEN` and `STREAM_INTERNAL_TOKEN` secrets on the sidecar; set the matching `STREAM_INTERNAL_TOKEN` on the staging Python Worker.
+5. Verify the `PAPER_ENGINE` service binding targets only `nobitex-virtual-trader-staging`.
+6. Deploy the sidecar only after the staging Python Worker is healthy.
+7. Verify actual Nobitex connection, heartbeat, initial market snapshot, reconnect/rotation, authenticated event forwarding, staging D1 persistence, safe notification behavior, and dropped-event metrics.
+8. Only after a separate approval, consider production integration. Do not enable real orders.
 
 No account, wallet, private channel, D1, or exchange order API is used.
