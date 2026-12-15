@@ -44,6 +44,8 @@ def analyze_fast_momentum(candles, *, live_price=None):
         "windows": {}, "rvol5m": None, "acceleration5m": None,
         "close_location": None, "last_candle_change": None,
         "live_change_from_close": None, "early_impulse": False,
+        "surge_watch": False, "surge_reference_price": None,
+        "rvol5m_positive": None,
         "corroboration": [], "reasons": [],
     }
     if len(rows) < 13:
@@ -76,7 +78,15 @@ def analyze_fast_momentum(candles, *, live_price=None):
 
     baseline = [row["volume"] for row in rows[-21:-1]]
     median_volume = statistics.median(baseline) if baseline else 0
+    positive_baseline = [volume for volume in baseline if volume > 0]
+    median_positive_volume = statistics.median(positive_baseline) if positive_baseline else 0
     result["rvol5m"] = round(last["volume"] / median_volume, 3) if median_volume > 0 else None
+    # Zero-volume candles are common in thin IRT books; retain a positive-only
+    # baseline so a zero-inclusive median cannot erase relative activity.
+    result["rvol5m_positive"] = (
+        round(last["volume"] / median_positive_volume, 3)
+        if median_positive_volume > 0 else None
+    )
 
     # Compare consecutive closed-candle volume blocks, not just one noisy bar.
     recent3, prior3 = rows[-3:], rows[-6:-3]
@@ -138,13 +148,33 @@ def analyze_fast_momentum(candles, *, live_price=None):
         and result["close_location"] is not None
         and result["close_location"] >= 0.60
     )
-    # OHLCV gives only a buy-pressure proxy, not true aggressor-side volume.
-    result["volume_demand_confirmed"] = bool(
-        result["volume_trend_ratio_3v3"] is not None
-        and result["volume_trend_ratio_3v3"] >= 1.20
-        and result["buy_pressure_proxy"] is not None
-        and result["buy_pressure_proxy"] >= 0.58
+    # A sudden price/volume shock is an early WATCH event, not a buy signal.
+    previous_close = previous["close"]
+    high_excursion = ((last["high"] / previous_close - 1.0) * 100.0) if previous_close > 0 else 0.0
+    close_change = result["last_candle_change"] or 0.0
+    positive_rvol = result.get("rvol5m_positive")
+    result["surge_watch"] = bool(
+        positive_rvol is not None and positive_rvol >= 3.0
+        and (close_change >= 2.5 or high_excursion >= 4.0)
     )
+    result["surge_reference_price"] = (
+        last["close"] if close_change >= 2.5 else last["high"]
+    ) if result["surge_watch"] else None
+
+    # Confirm demand with either sustained 3-vs-3 expansion or a strong
+    # positive-volume anomaly plus actual candle continuation.
+    ratio = result.get("volume_trend_ratio_3v3")
+    pressure = result.get("buy_pressure_proxy")
+    trend_volume_ok = (
+        ratio is not None and ratio >= 1.20
+        and pressure is not None and pressure >= 0.55
+    )
+    positive_baseline_ok = (
+        positive_rvol is not None and positive_rvol >= 1.80
+        and pressure is not None and pressure >= 0.48
+        and continuation
+    )
+    result["volume_demand_confirmed"] = bool(trend_volume_ok or positive_baseline_ok)
     corroboration = []
     if result["volume_demand_confirmed"]:
         corroboration.append("افزایش پیوسته حجم و فشار تقاضای مثبت")
@@ -160,6 +190,8 @@ def analyze_fast_momentum(candles, *, live_price=None):
         result["reasons"].append("رشد تجمعی ۱۵/۳۰/۶۰ دقیقه‌ای به آستانه لازم نرسیده است")
     if not continuation:
         result["reasons"].append("تداوم صعود در کندل‌های اخیر تأیید نشده است")
+    if result["surge_watch"]:
+        result["reasons"].append("جهش غیرعادی دامنه قیمت و حجم شناسایی شد؛ هنوز هشدار خرید نیست")
     if result["early_impulse"]:
         result["reasons"].append("رشد معنادار کوتاه‌مدت با تداوم و افزایش تقاضا تأیید شد")
     result["reasons"].extend(corroboration)

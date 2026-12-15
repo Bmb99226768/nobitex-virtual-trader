@@ -44,6 +44,7 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         return {"state": prior, "alert": None}
 
     fast_impulse = bool(fast.get("early_impulse"))
+    fast_surge_watch = bool(fast.get("surge_watch"))
     # Hourly percentage alone is not sufficient for an early-wave alert.
     # The fast engine must confirm cumulative price movement, continuation,
     # and expanding positive-demand volume from closed candles.
@@ -57,7 +58,7 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         or (r5 is not None and r5 >= 12.0)
         or (r6 is not None and r6 >= 16.0)
     )
-    momentum = fast_impulse or extended_impulse
+    momentum = fast_impulse or fast_surge_watch or extended_impulse
     score = sum(1 for v in (h1, h2, h3, d1, d2, d3, d4) if v is not None and v > 0)
     score += sum(1 for v in fast_windows.values() if _number(v) is not None and v > 0)
     score += len(fast.get("corroboration") or [])
@@ -79,13 +80,17 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
             or (r4 is not None and r4 >= 12.0)
             or (r5 is not None and r5 >= 18.0)
             or (r6 is not None and r6 >= 25.0)
+         ) and not fast_surge_watch
+        alert_type = (
+            "wave_surge_watch" if fast_surge_watch and not fast_impulse
+            else "wave_acceleration_late" if late_stage else "wave_start"
         )
-        alert_type = "wave_acceleration_late" if late_stage else "wave_start"
-        move_text = (
-            "شتاب جدید پس از رشد قابل‌توجه دیده شده؛ احتمال ورود دیرهنگام وجود دارد."
-            if late_stage else
-            "نشانه‌های اولیه شتاب صعودی در بازه‌های کوتاه دیده شده است."
-        )
+        if alert_type == "wave_surge_watch":
+            move_text = "جهش غیرعادی دامنه قیمت و حجم دیده شد؛ هنوز جهت و تداوم حرکت تأیید نشده است."
+        elif late_stage:
+            move_text = "شتاب جدید پس از رشد قابل‌توجه دیده شده؛ احتمال ورود دیرهنگام وجود دارد."
+        else:
+            move_text = "نشانه‌های اولیه شتاب صعودی در بازه‌های کوتاه دیده شده است."
         fast_text = []
         for key in ("5m", "10m", "15m", "30m"):
             value = _number(fast_windows.get(key))
@@ -102,12 +107,19 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
             "start_price": price, "last_alert_time": now,
             "last_score": score, "last_stage": alert_type,
             "peak_score": score, "late_stage": late_stage,
+            "fast_impulse_confirmed": fast_impulse,
         }
+        reference_price = _number(fast.get("surge_reference_price")) or price
+        header = (
+            "هشدار جهش اولیه قیمت/حجم" if alert_type == "wave_surge_watch"
+            else "هشدار شتاب صعودی پس از رشد زیاد" if late_stage
+            else "هشدار اولیه روند صعودی"
+        )
         alert = {
             "type": alert_type,
             "message": (
-                f"{'هشدار شتاب صعودی پس از رشد زیاد' if late_stage else 'هشدار اولیه روند صعودی'} — ارز: {symbol}\n"
-                f"قیمت مرجع تشخیص: {price:,.2f} تومان\n"
+                f"{header} — ارز: {symbol}\n"
+                f"قیمت مرجع تشخیص: {reference_price:,.2f} تومان\n"
                 f"{' | '.join(fast_text)}\n"
                 f"{move_text} این هشدار تأیید خرید نیست."
             ),
@@ -116,6 +128,23 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
 
     if not prior_active:
         return {"state": prior, "alert": None}
+
+    # Promote an earlier anomaly WATCH to a separate confirmation event.
+    if fast_impulse and not bool(prior.get("fast_impulse_confirmed")):
+        state = {
+            **prior, "last_alert_time": now, "last_score": score,
+            "peak_score": max(int(prior.get("peak_score") or last_score), score),
+            "last_stage": "wave_confirmed", "last_price": price,
+            "fast_impulse_confirmed": True,
+        }
+        return {"state": state, "alert": {
+            "type": "wave_confirmed",
+            "message": (
+                f"تأیید اولیه ادامه موج صعودی — ارز: {symbol}\n"
+                "تداوم قیمت و افزایش حجم/تقاضا در کندل‌های کوتاه‌مدت دیده شده است؛ "
+                "این پیام به‌تنهایی مجوز خرید نیست."
+            ),
+        }}
 
     if start_price and price < start_price * 0.965:
         state = {**prior, "active": False, "last_stage": "invalidated",
@@ -154,4 +183,5 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         state = {**state, "last_stage": "entry_candidate"}
     state["start_time"] = start_time
     state["start_price"] = start_price
+    state["fast_impulse_confirmed"] = bool(prior.get("fast_impulse_confirmed")) or fast_impulse
     return {"state": state, "alert": alert}

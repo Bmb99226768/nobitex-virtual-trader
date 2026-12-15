@@ -49,6 +49,37 @@ def _closed_candle_rows(items):
     return rows
 
 
+def _forming_candle_row(items):
+    """Return the newest still-forming candle for provisional context only."""
+    for item in reversed(items or []):
+        if isinstance(item, dict):
+            if item.get("is_closed") is not False:
+                continue
+            getter = item.get
+            row = {
+                "time": getter("time", getter("timestamp")),
+                "open": getter("open", getter("open_toman")),
+                "high": getter("high", getter("high_toman")),
+                "low": getter("low", getter("low_toman")),
+                "close": getter("close", getter("close_toman")),
+                "volume": getter("volume"),
+            }
+        else:
+            if getattr(item, "is_closed", True) is not False:
+                continue
+            row = {
+                "time": getattr(item, "timestamp", None),
+                "open": getattr(item, "open_toman", None),
+                "high": getattr(item, "high_toman", None),
+                "low": getattr(item, "low_toman", None),
+                "close": getattr(item, "close_toman", None),
+                "volume": getattr(item, "volume", None),
+            }
+        if row.get("time") is not None and row.get("open") is not None:
+            return row
+    return None
+
+
 def analyze_market_snapshot(
     *,
     candles_5m,
@@ -67,6 +98,7 @@ def analyze_market_snapshot(
     """
     rows_5m = _closed_candle_rows(candles_5m)
     rows_1h = _closed_candle_rows(candles_1h)
+    forming_hourly = _forming_candle_row(candles_1h)
     rows_4h = _closed_candle_rows(candles_4h)
     five = calculate_features(rows_5m, expected_interval_seconds=300)
     fifteen_candles = aggregate_candles(rows_5m, interval_seconds=900)
@@ -79,14 +111,23 @@ def analyze_market_snapshot(
     )
     long_wave = analyze_long_term_wave(rows_1h)
     explosive = assess_explosive_entry(rows_5m, order_book)
-    explosive_opportunity = score_explosive_opportunity(
-        symbol=symbol, price_toman=live_price,
-        day_change_percent=day_change_percent,
-        explosive_assessment=explosive, order_book=order_book,
-    ) if symbol is not None and live_price is not None and day_change_percent is not None else {
-        "stage": "watch", "entry_authorized": False,
-        "reasons": ["قیمت زنده و تغییر روزانه برای ارزیابی فرصت انفجاری لازم است"],
-    }
+    if symbol is not None and live_price is not None:
+        # Missing 24h change must not overwrite the engine's quiet or
+        # insufficient-data classification with a generic WATCH state.
+        explosive_opportunity = score_explosive_opportunity(
+            symbol=symbol, price_toman=live_price,
+            day_change_percent=day_change_percent,
+            explosive_assessment=explosive, order_book=order_book,
+        )
+    else:
+        stage = explosive.get("stage")
+        preserved_stage = stage if stage in ("quiet", "insufficient_data", "late_move") else "watch"
+        explosive_opportunity = {
+            "stage": preserved_stage, "entry_authorized": False,
+            "reasons": explosive.get("reasons") or [
+                "قیمت زنده و نماد برای ارزیابی فرصت انفجاری لازم است"
+            ],
+        }
 
     setup = evaluate_early_setup(
         five,
@@ -95,6 +136,7 @@ def analyze_market_snapshot(
         four_hour=four_hour,
         live_price=live_price,
         price_wave=short_wave,
+        live_hourly=forming_hourly,
     )
     return {
         "status": "ok" if all(

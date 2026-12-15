@@ -137,5 +137,24 @@ class PositionManagerTests(unittest.TestCase):
         self.assertNotIn("BTCIRT", self.broker.positions)
 
 
+    def test_first_explosive_profit_partial_locks_net_profit_on_remainder(self):
+        position = self.broker.positions["BTCIRT"]
+        entry = float(position.average_entry_price)
+        target = entry * 1.055
+        position.high_watermark = Decimal(str(target))
+        result = supervise_explosive_position(
+            self.broker, "BTCIRT", current_price=target, order_book=book(),
+            fee_rate=0.001, exit_slippage_rate=0.001, timestamp=9,
+            return_5m_percent=0.5, orderbook_imbalance=1.4,
+        )
+        self.assertEqual(result["decision"]["action"], "partial_exit")
+        self.assertEqual(result["decision"]["fraction"], 0.5)
+        self.assertIn("BTCIRT", self.broker.positions)
+        self.assertIsNotNone(result["profit_lock_stop"])
+        self.assertGreater(
+            self.broker.positions["BTCIRT"].stop_price,
+            self.broker.positions["BTCIRT"].average_entry_price,
+        )
+
 if __name__ == "__main__":
     unittest.main()
