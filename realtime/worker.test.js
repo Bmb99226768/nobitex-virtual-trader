@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NobitexStreamCoordinator } from "./worker.js";
+import streamWorker, { NobitexStreamCoordinator } from "./worker.js";
 
 class FakeStorage {
   constructor() { this.values = new Map(); this.alarm = null; }
@@ -164,4 +164,37 @@ test("full event queue never evicts undelivered watch events", async () => {
   assert.equal(coordinator.events[4999].sequence, 5000);
   assert.equal(coordinator.droppedEvents, 1);
   assert.match(coordinator.status.lastError, /queue is full/);
+});
+
+
+test("public Worker authenticates control requests before routing to the Durable Object", async () => {
+  const forwarded = [];
+  const env = {
+    STREAM_CONTROL_TOKEN: "edge-secret",
+    STREAM_COORDINATOR: {
+      idFromName(name) {
+        assert.equal(name, "nobitex-public-markets");
+        return "mock-id";
+      },
+      get(id) {
+        assert.equal(id, "mock-id");
+        return {
+          async fetch(request) {
+            forwarded.push(request.headers.get("x-stream-control-verified"));
+            return new Response(JSON.stringify({ ok: true }), {
+              headers: { "content-type": "application/json" },
+            });
+          },
+        };
+      },
+    },
+  };
+
+  const denied = await streamWorker.fetch(request("/health", { token: "wrong" }), env);
+  assert.equal(denied.status, 401);
+  assert.equal(forwarded.length, 0);
+
+  const allowed = await streamWorker.fetch(request("/health", { token: "edge-secret" }), env);
+  assert.equal(allowed.status, 200);
+  assert.deepEqual(forwarded, ["true"]);
 });
