@@ -18,8 +18,9 @@ function authorized(request, token) {
 
 /**
  * Isolated Durable Object sidecar. It only receives public market data and
- * exposes a bounded queue of early WATCH events for a later authenticated
- * consumer. It has no trading, account, wallet, or D1 access.
+ * exposes a bounded audit queue and forwards early WATCH events to the
+ * authenticated Python paper engine through a service binding. It has no
+ * account, wallet, exchange-order, or D1 access.
  */
 export class NobitexStreamCoordinator {
   constructor(ctx, env) {
@@ -84,11 +85,13 @@ export class NobitexStreamCoordinator {
       });
     }
     if (path === "/retry" && request.method === "POST") {
+      await this.forwardChain;
       const pending = this.events.filter(item => item.delivery_status !== "delivered");
       for (const item of pending) await this._forwardWatchEvent(item);
       return json({ ok: true, retried: pending.length, ...this._healthSnapshot() });
     }
     if (path === "/ack" && request.method === "POST") {
+      await this.forwardChain;
       let body;
       try { body = await request.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
       const through = Number(body?.through_sequence);
@@ -179,6 +182,7 @@ export class NobitexStreamCoordinator {
       await this._start();
       return;
     }
+    await this.forwardChain;
     for (const item of this.events.filter(value => value.delivery_status !== "delivered")) {
       await this._forwardWatchEvent(item);
     }
