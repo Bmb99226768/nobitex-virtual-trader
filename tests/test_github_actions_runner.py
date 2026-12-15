@@ -59,6 +59,25 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("فاصله از ورود: 2.5٪", message)
         self.assertIn("هدف سود ثابت ندارد", message)
 
+    def test_paper_sell_notification_includes_realized_pnl(self):
+        from runtime.github_actions_runner import _paper_trade_messages
+
+        messages = _paper_trade_messages([{
+            "symbol": "AAAIRT",
+            "action": "exit_submitted",
+            "stop_price": "11800",
+            "realized_pnl_delta_toman": "12500",
+            "exit_order": {
+                "status": "filled",
+                "filled_quantity": "10",
+                "average_fill_price": "12250",
+                "fees_toman": "306.25",
+            },
+        }])
+        self.assertEqual(len(messages), 1)
+        self.assertIn("سود/زیان تحقق‌یافته این خروج: 12500 تومان", messages[0]["message"])
+        self.assertIn("میانگین قیمت اجرا: 12250 تومان", messages[0]["message"])
+
     def test_paper_trade_notifications_report_trailing_stop_advances(self):
         from runtime.github_actions_runner import _paper_trade_messages
 
