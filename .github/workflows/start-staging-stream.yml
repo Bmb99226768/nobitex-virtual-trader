@@ -29,11 +29,12 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Generate and install staging-only secrets
+      - name: Generate secrets, configure staging Workers, and start stream
         shell: bash
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
+
           INTERNAL_TOKEN="$(openssl rand -hex 32)"
           CONTROL_TOKEN="$(openssl rand -hex 32)"
           echo "::add-mask::$INTERNAL_TOKEN"
@@ -43,14 +44,20 @@ jobs:
           printf '%s' "$INTERNAL_TOKEN" | npx --yes wrangler@4 secret put STREAM_INTERNAL_TOKEN --config realtime/wrangler.jsonc
           printf '%s' "$CONTROL_TOKEN" | npx --yes wrangler@4 secret put STREAM_CONTROL_TOKEN --config realtime/wrangler.jsonc
 
-          printf 'Staging-only secret bindings installed. Values are masked and never printed.\n'
+          start_response="$(curl --fail-with-body --silent --show-error -X POST "$STREAM_URL/start" \
+            -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json")"
+          echo "$start_response" | jq '{ok, running, connected, stale}'
 
-      - name: Start the staging stream
-        shell: bash
-        run: |
-          set -euo pipefail
-          INTERNAL_TOKEN="$(openssl rand -hex 32)"
-          CONTROL_TOKEN=""
-          # Secrets were generated in the preceding step and installed in Cloudflare.
-          # Retrieve no secret values from Cloudflare; this step uses the control
-          # token via a job output populated by the dedicated token step below.
+          for attempt in $(seq 1 12); do
+            health="$(curl --fail-with-body --silent --show-error "$STREAM_URL/health" \
+              -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json")"
+            echo "$health" | jq '{connected, stale, eligible_market_count: .pipeline.eligibleMarketCount, subscribed_market_count: .pipeline.subscribedSymbolCount, last_message_at: .lastMessageAt, last_error: .lastError}'
+            if echo "$health" | jq -e '.ok == true and .connected == true and .stale == false and (.pipeline.eligibleMarketCount // 0) > 0 and (.pipeline.subscribedSymbolCount // 0) > 0' >/dev/null; then
+              echo "Realtime staging stream is connected and receiving eligible Nobitex markets."
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "Realtime staging stream did not reach a healthy connected state within 60 seconds."
+          exit 1
