@@ -139,7 +139,6 @@ def analyze_market_snapshot(
         live_hourly=forming_hourly,
     )
     return {
-        "forming_1h_candle": forming_hourly,
         "status": "ok" if all(
             item.get("status") == "ok" for item in (five, fifteen, hourly, four_hour)
         ) else "insufficient_data",
