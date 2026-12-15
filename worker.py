@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from runtime.state_bridge import StateBridgeError, read_persistent_state, write_persistent_state
 from runtime.market_watch_handler import MarketWatchEventError, process_market_watch_event
+from runtime.control_state import RuntimeControlError, read_trader_paused, set_trader_paused
 from storage.d1_history_archive import D1HistoricalArchive, D1HistoryArchiveError
 from urllib.parse import parse_qs, urlsplit
 
@@ -120,6 +121,14 @@ class Default(WorkerEntrypoint):
             f"argument_bindings={binding_status}; "
             f"cron={cron}"
         )
+        try:
+            if await read_trader_paused(database):
+                await _record_cron_event(database, "cron_paused", audit)
+                print("CRON_SKIPPED: trader is paused; no scan was dispatched")
+                return
+        except RuntimeControlError as exc:
+            print(f"CRON_PAUSE_CHECK_FAILED: {type(exc).__name__}; dispatch blocked")
+            raise
         await _record_cron_event(database, "cron_started", audit)
         try:
             await _dispatch_paper_cycle(runtime_env, f"cron:{cron}")
@@ -138,6 +147,36 @@ class Default(WorkerEntrypoint):
         # Workers Request.url is absolute (scheme + host + path).
         path = request_path(request.url)
 
+        if path in {"/internal/control", "/internal/control/"}:
+            token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
+            supplied = str(request.headers.get("Authorization", "") or "")
+            expected = f"Bearer {token}" if token else ""
+            if not token or not hmac.compare_digest(supplied, expected):
+                return _json_response({"ok": False, "error": "unauthorized"}, 401)
+            database = getattr(self.env, "DB", None)
+            if database is None:
+                return _json_response({"ok": False, "error": "d1_not_configured"}, 503)
+            try:
+                if request.method == "GET":
+                    paused = await read_trader_paused(database)
+                    return _json_response({
+                        "ok": True, "paused": paused,
+                        "status": "paused" if paused else "running",
+                    })
+                if request.method == "POST":
+                    payload = await request.json()
+                    if not isinstance(payload, dict) or not isinstance(payload.get("paused"), bool):
+                        return _json_response({"ok": False, "error": "paused_boolean_required"}, 400)
+                    paused = await set_trader_paused(database, payload["paused"])
+                    print(f"TRADER_CONTROL_UPDATED: paused={paused}")
+                    return _json_response({
+                        "ok": True, "paused": paused,
+                        "status": "paused" if paused else "running",
+                    })
+                return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
+            except RuntimeControlError:
+                return _json_response({"ok": False, "error": "runtime_control_unavailable"}, 503)
+
         if path in {"/internal/market-watch", "/internal/market-watch/"}:
             if request.method != "POST":
                 return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
@@ -147,6 +186,11 @@ class Default(WorkerEntrypoint):
             if not token or not hmac.compare_digest(supplied, expected):
                 return _json_response({"ok": False, "error": "unauthorized"}, 401)
             try:
+                if await read_trader_paused(getattr(self.env, "DB", None)):
+                    return _json_response({
+                        "ok": True, "paused": True, "processed": False,
+                        "reason": "trader_paused", "paper_orders_executed": 0,
+                    }, 423)
                 payload = await request.json()
                 result = await process_market_watch_event(self.env, payload)
                 if result.get("reason") == "state_version_conflict":
