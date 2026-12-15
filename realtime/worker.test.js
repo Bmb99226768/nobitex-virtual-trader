@@ -143,3 +143,25 @@ test("Durable Object authenticates control, starts public stream, queues watch e
     else globalThis.WebSocket = previous;
   }
 });
+
+
+test("full event queue never evicts undelivered watch events", async () => {
+  const coordinator = new NobitexStreamCoordinator(context(), {});
+  coordinator.events = Array.from({ length: 5000 }, (_, index) => ({
+    sequence: index + 1,
+    delivery_status: "pending",
+    type: "market_watch",
+  }));
+  coordinator.nextSequence = 5001;
+  const appended = coordinator._appendWatchEvent({
+    type: "market_watch",
+    symbol: "AAAIRT",
+    entry_authorized: false,
+  });
+  assert.equal(appended, null);
+  assert.equal(coordinator.events.length, 5000);
+  assert.equal(coordinator.events[0].sequence, 1);
+  assert.equal(coordinator.events[4999].sequence, 5000);
+  assert.equal(coordinator.droppedEvents, 1);
+  assert.match(coordinator.status.lastError, /queue is full/);
+});
