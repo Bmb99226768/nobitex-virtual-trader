@@ -51,6 +51,19 @@ def validate_market_watch_event(payload, *, now_ms=None, max_age_ms=120_000):
     return symbol
 
 
+async def _stream_event_already_processed(database, stream_event_id):
+    prepare = getattr(database, "prepare", None)
+    if not callable(prepare):
+        return False
+    statement = prepare(
+        "SELECT id FROM runtime_events "
+        "WHERE event_type = 'realtime_market_watch' "
+        "AND json_extract(payload_json, '$.stream_event_id') = ? LIMIT 1"
+    ).bind(stream_event_id)
+    row = await statement.first()
+    return row is not None
+
+
 def _watch_message(event, analysis, ordinary, explosive):
     symbol = event["symbol"]
     returns = event.get("returnsPercent") or {}
