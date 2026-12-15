@@ -7,7 +7,7 @@ This is a separate Cloudflare Worker and SQLite-backed Durable Object. It is int
 - Connects to Nobitex's public Centrifugo WebSocket endpoint.
 - Starts with `public:market-stats-all`, then subscribes to public trades and 5-minute candle channels for eligible IRT markets.
 - Converts exchange Rials to Toman at the input boundary and enforces the strict price filter (> 1,000 and < 500,000 Toman).
-- Respects the 450-subscription-per-connection limit. If the universe exceeds the channel budget, all markets remain visible through the market-stats stream and overflow symbols are reported for a later rotation.
+- Respects the 450-subscription-per-connection limit. If the universe exceeds the channel budget, all markets remain visible through the market-stats stream; overflow symbols rotate into the next connection session using a persisted fair cursor.
 - Responds to empty-object ping frames, deduplicates publications, reconnects with exponential backoff, and rotates the outbound connection before the documented 15-minute Durable Object residency boundary.
 - Emits bounded `market_watch` events only. Every event explicitly has `entry_authorized: false`.
 - Forwards each watch event through the `PAPER_ENGINE` service binding to the Python Worker route `POST /internal/market-watch`. The Python handler re-fetches current public market data, re-runs the complete multi-timeframe analysis and paper execution gates, and persists only virtual portfolio changes.
@@ -26,6 +26,7 @@ The sidecar also requires:
 - `GET /health` — connection health and pipeline counters.
 - `GET /snapshot` — current status.
 - `GET /events?after=<sequence>&limit=<1..1000>` — read queued early-watch events.
+- `POST /retry` — retry undelivered watch events.
 - `POST /ack` with JSON `{"through_sequence":123}` — acknowledge consumed events.
 
 The event queue is bounded to 5,000 watch events. Each record exposes `delivery_status` and a bounded paper-engine result. `/ack` removes only delivered records. `POST /retry` retries pending/failed records. The response exposes dropped-event counts; consumers must check this value and recover rather than assuming a lossless queue.
