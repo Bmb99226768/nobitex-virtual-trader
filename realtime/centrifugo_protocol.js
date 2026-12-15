@@ -205,8 +205,8 @@ export function buildSubscriptionPlan(markets, {
   const deferredSymbols = [];
   let nextCursor = String(cursor || "").toUpperCase();
   for (const symbol of ordered) {
-    if (channels.length + 2 <= maxChannels) {
-      channels.push(`public:trades-${symbol}`, `public:candle-${symbol}-5`);
+    if (channels.length + 1 <= maxChannels) {
+      channels.push(`public:trades-${symbol}`);
       subscribedSymbols.push(symbol);
       if (!prioritySet.has(symbol)) nextCursor = symbol;
     } else {
