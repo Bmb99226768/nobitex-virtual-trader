@@ -14,6 +14,7 @@ export class CentrifugoClient {
     webSocketFactory = value => new WebSocket(value),
     onPublication = () => {},
     onState = () => {},
+    onActivity = () => {},
     onError = () => {},
     timers = globalThis,
     random = Math.random,
@@ -21,6 +22,8 @@ export class CentrifugoClient {
     rotateAfterMs = 13 * 60 * 1000,
     reconnectBaseMs = 1000,
     reconnectMaxMs = 30000,
+    handshakeTimeoutMs = 10000,
+    heartbeatTimeoutMs = 75000,
     dedupeLimit = 20000,
   } = {}) {
     if (!Number.isSafeInteger(maxChannels) || maxChannels < 1 || maxChannels > MAX_CHANNELS_PER_CONNECTION) {
@@ -30,6 +33,7 @@ export class CentrifugoClient {
     this.webSocketFactory = webSocketFactory;
     this.onPublication = onPublication;
     this.onState = onState;
+    this.onActivity = onActivity;
     this.onError = onError;
     this.timers = timers;
     this.random = random;
@@ -37,6 +41,8 @@ export class CentrifugoClient {
     this.rotateAfterMs = rotateAfterMs;
     this.reconnectBaseMs = reconnectBaseMs;
     this.reconnectMaxMs = reconnectMaxMs;
+    this.handshakeTimeoutMs = handshakeTimeoutMs;
+    this.heartbeatTimeoutMs = heartbeatTimeoutMs;
     this.deduper = new BoundedDeduper(dedupeLimit);
     this.channels = new Set();
     this.subscribed = new Set();
@@ -47,6 +53,8 @@ export class CentrifugoClient {
     this.retryCount = 0;
     this.reconnectTimer = null;
     this.rotationTimer = null;
+    this.handshakeTimer = null;
+    this.activityTimer = null;
     this.lastMessageAt = null;
     this.state = "stopped";
   }
@@ -102,10 +110,24 @@ export class CentrifugoClient {
       this.retryCount = 0;
       this._send(connectCommand(1));
       this._setState("handshaking");
+      this._clearTimer("handshakeTimer");
+      this.handshakeTimer = this.timers.setTimeout(() => {
+        if (socket === this.socket && this.state === "handshaking") {
+          this._handleFailure(new Error("Centrifugo connect handshake timed out"));
+        }
+      }, this.handshakeTimeoutMs);
     });
     socket.addEventListener("message", event => {
       if (this.stopped || socket !== this.socket) return;
       this.lastMessageAt = Date.now();
+      try { this.onActivity({ lastMessageAt: this.lastMessageAt }); }
+      catch { /* Activity observers must not break the stream. */ }
+      this._clearTimer("activityTimer");
+      this.activityTimer = this.timers.setTimeout(() => {
+        if (socket === this.socket && !this.stopped) {
+          this._handleFailure(new Error("Centrifugo heartbeat timed out"));
+        }
+      }, this.heartbeatTimeoutMs);
       try {
         const frames = decodeCentrifugoFrames(String(event.data));
         for (const frame of frames) this._handleFrame(frame);
@@ -122,6 +144,8 @@ export class CentrifugoClient {
       this.subscribed.clear();
       this.pendingSubscriptions.clear();
       this._clearTimer("rotationTimer");
+      this._clearTimer("handshakeTimer");
+      this._clearTimer("activityTimer");
       this._setState("disconnected", { closeCode: event?.code ?? null });
       this._scheduleReconnect();
     });
@@ -137,6 +161,7 @@ export class CentrifugoClient {
       throw new Error(`Centrifugo server error: ${JSON.stringify(frame.error)}`);
     }
     if (frame.id === 1 && frame.connect) {
+      this._clearTimer("handshakeTimer");
       this._setState("connected", { serverClientId: frame.connect.client ?? null });
       this._subscribe([...this.channels]);
       this._clearTimer("rotationTimer");
@@ -219,6 +244,8 @@ export class CentrifugoClient {
     this.stopped = true;
     this._clearTimer("reconnectTimer");
     this._clearTimer("rotationTimer");
+    this._clearTimer("handshakeTimer");
+    this._clearTimer("activityTimer");
     const socket = this.socket;
     this.socket = null;
     this.subscribed.clear();
