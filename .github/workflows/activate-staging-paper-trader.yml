@@ -71,6 +71,32 @@ jobs:
           echo "INTERNAL_API_TOKEN=$INTERNAL_API_TOKEN" >> "$GITHUB_ENV"
           echo "CLOUDFLARE_STATE_TOKEN=$INTERNAL_API_TOKEN" >> "$GITHUB_ENV"
 
+      - name: Verify and enable the staging-only paper trader
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="$CLOUDFLARE_STATE_URL/internal/control"
+          status="000"
+          for attempt in $(seq 1 12); do
+            status="$(curl --silent --show-error --max-time 10 -o /tmp/staging-control.json -w '%{http_code}' \
+              "$endpoint" -H "Authorization: Bearer $INTERNAL_API_TOKEN" -H "Accept: application/json" || true)"
+            if [ "$status" = "200" ] && jq -e '.ok == true and (.paused | type == "boolean")' /tmp/staging-control.json >/dev/null; then
+              paused="$(jq -r '.paused' /tmp/staging-control.json)"
+              if [ "$paused" = "true" ]; then
+                curl --fail-with-body --silent --show-error --max-time 10 -X POST "$endpoint" \
+                  -H "Authorization: Bearer $INTERNAL_API_TOKEN" \
+                  -H "Content-Type: application/json" \
+                  -d '{"paused":false}' | jq -e '.ok == true and .paused == false' >/dev/null
+              fi
+              echo "Staging paper trader control endpoint is authenticated and unpaused."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Staging control endpoint did not become authenticated; last HTTP status: $status"
+          cat /tmp/staging-control.json || true
+          exit 1
+
       - name: Run one full-universe paper-trading cycle on staging
         run: uv run python -m runtime.github_actions_runner
 
