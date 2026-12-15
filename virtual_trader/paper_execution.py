@@ -89,6 +89,33 @@ def _frame_values(analysis):
     return atr, support, swing
 
 
+def _explosive_entry_gate(analysis, explosive):
+    """Require independent short-term and higher-timeframe context for early entry."""
+    reasons = []
+    setup = (analysis or {}).get("setup") or {}
+    context = setup.get("entry_context") or {}
+    fast = (((analysis or {}).get("short_wave") or {}).get("fast_momentum") or {})
+    if (explosive or {}).get("stage") != "explosive_entry_candidate":
+        reasons.append("موتور موج انفجاری هنوز فرصت ورود را تأیید نکرده است")
+    if setup.get("stage") != "momentum_alert":
+        reasons.append("زمینه روند چندتایم‌فریمی به مرحله هشدار روند نرسیده است")
+    for key, label in (
+        ("five_minute_uptrend", "ساختار ۵ دقیقه‌ای صعودی نیست"),
+        ("fifteen_minute_uptrend", "ساختار ۱۵ دقیقه‌ای صعودی نیست"),
+        ("hourly_context_up", "زمینه یک‌ساعته صعودی نیست"),
+        ("four_hour_not_downtrend", "روند ۴ ساعته نزولی است"),
+        ("fast_impulse", "تداوم شتاب کوتاه‌مدت تأیید نشده است"),
+        ("volume_demand_confirmed", "حجم و فشار تقاضا تأیید نشده است"),
+    ):
+        if context.get(key) is not True:
+            reasons.append(label)
+    if fast.get("early_impulse") is not True:
+        reasons.append("موتور شتاب سریع، موج کوتاه‌مدت را تأیید نکرده است")
+    if fast.get("volume_demand_confirmed") is not True:
+        reasons.append("تأیید حجم/تقاضای موتور سریع برقرار نیست")
+    return not reasons, reasons
+
+
 def execute_paper_cycle(
     broker: PaperBroker,
     scan_result: dict,
@@ -160,12 +187,14 @@ def execute_paper_cycle(
                     orderbook_imbalance=imbalance,
                     below_micro_support=float(row["price_toman"]) < float(swing),
                     protective_atr=atr,
+                    exit_slippage_rate=cfg.exit_slippage_rate,
                 )
                 if explosive_result.get("exit_order") is not None:
                     action_record.update({
                         "action": "exit_submitted",
                         "exit_order": explosive_result["exit_order"],
                         "exit_decision": explosive_result.get("decision"),
+                        "profit_lock_stop": explosive_result.get("profit_lock_stop"),
                     })
                 elif explosive_result.get("status") == "profit_protected":
                     action_record.update({
@@ -187,18 +216,30 @@ def execute_paper_cycle(
             break
         ordinary = row.get("ordinary_opportunity") or {}
         explosive = row.get("explosive_opportunity") or {}
-        # Explosive momentum is watch/alert evidence only. It must never
-        # bypass the ordinary strategy's full multi-timeframe BUY confirmation.
-        if ordinary.get("stage") != "entry_candidate":
-            if explosive.get("stage") == "explosive_entry_candidate":
+        analysis, book = row.get("analysis") or {}, row.get("order_book") or {}
+        ordinary_ready = ordinary.get("stage") == "entry_candidate"
+        explosive_ready, explosive_blocks = _explosive_entry_gate(analysis, explosive)
+        if not ordinary_ready and not explosive_ready:
+            setup_stage = ((analysis.get("setup") or {}).get("stage"))
+            fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
+            if (
+                explosive.get("stage") == "explosive_entry_candidate"
+                or setup_stage == "momentum_alert"
+                or fast.get("early_impulse") is True
+            ):
                 actions.append({
                     "symbol": symbol,
                     "action": "entry_blocked",
-                    "reason": "موتور انفجاری به‌تنهایی مجوز خرید ندارد؛ تأیید نهایی استراتژی اصلی لازم است",
+                    "reason": "شرایط ورود کامل نبود؛ موقعیت باز نشد",
                     "ordinary_stage": ordinary.get("stage", "missing"),
+                    "ordinary_reasons": ordinary.get("reasons") or [],
+                    "ordinary_blocks": ordinary.get("blocks") or [],
+                    "setup_stage": setup_stage,
+                    "explosive_stage": explosive.get("stage", "missing"),
+                    "explosive_gate_reasons": explosive_blocks,
                 })
             continue
-        analysis, book = row.get("analysis") or {}, row.get("order_book") or {}
+        entry_strategy = "explosive" if explosive_ready else "ordinary"
         atr, support, _ = _frame_values(analysis)
         try:
             price = float(row["price_toman"])
@@ -251,7 +292,7 @@ def execute_paper_cycle(
             )
             position.stop_price = Decimal(str(actual_stop))
             position.initial_stop_price = Decimal(str(actual_stop))
-            position.strategy = "explosive" if explosive.get("stage") == "explosive_entry_candidate" else "ordinary"
+            position.strategy = entry_strategy
             actions.append({
                 "symbol": symbol, "action": "buy_" + order["status"],
                 "quantity": order["filled_quantity"],
@@ -292,7 +333,7 @@ def execute_paper_cycle(
                         / atr, 6
                     ),
                 },
-                "strategy": "explosive" if explosive.get("stage") == "explosive_entry_candidate" else "ordinary",
+                "strategy": entry_strategy,
             })
         except Exception as exc:
             errors.append({"symbol": symbol, "stage": "entry",

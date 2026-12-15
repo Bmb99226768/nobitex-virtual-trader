@@ -49,6 +49,37 @@ def _closed_candle_rows(items):
     return rows
 
 
+def _forming_candle_row(items):
+    """Return the newest still-forming candle for provisional context only."""
+    for item in reversed(items or []):
+        if isinstance(item, dict):
+            if item.get("is_closed") is not False:
+                continue
+            getter = item.get
+            row = {
+                "time": getter("time", getter("timestamp")),
+                "open": getter("open", getter("open_toman")),
+                "high": getter("high", getter("high_toman")),
+                "low": getter("low", getter("low_toman")),
+                "close": getter("close", getter("close_toman")),
+                "volume": getter("volume"),
+            }
+        else:
+            if getattr(item, "is_closed", True) is not False:
+                continue
+            row = {
+                "time": getattr(item, "timestamp", None),
+                "open": getattr(item, "open_toman", None),
+                "high": getattr(item, "high_toman", None),
+                "low": getattr(item, "low_toman", None),
+                "close": getattr(item, "close_toman", None),
+                "volume": getattr(item, "volume", None),
+            }
+        if row.get("time") is not None and row.get("open") is not None:
+            return row
+    return None
+
+
 def analyze_market_snapshot(
     *,
     candles_5m,
@@ -67,6 +98,7 @@ def analyze_market_snapshot(
     """
     rows_5m = _closed_candle_rows(candles_5m)
     rows_1h = _closed_candle_rows(candles_1h)
+    forming_hourly = _forming_candle_row(candles_1h)
     rows_4h = _closed_candle_rows(candles_4h)
     five = calculate_features(rows_5m, expected_interval_seconds=300)
     fifteen_candles = aggregate_candles(rows_5m, interval_seconds=900)
@@ -104,8 +136,10 @@ def analyze_market_snapshot(
         four_hour=four_hour,
         live_price=live_price,
         price_wave=short_wave,
+        live_hourly=forming_hourly,
     )
     return {
+        "forming_1h_candle": forming_hourly,
         "status": "ok" if all(
             item.get("status") == "ok" for item in (five, fifteen, hourly, four_hour)
         ) else "insufficient_data",

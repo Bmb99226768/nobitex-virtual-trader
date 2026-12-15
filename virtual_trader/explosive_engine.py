@@ -29,6 +29,8 @@ class ExplosiveConfig:
 
 @dataclass(frozen=True)
 class ExplosiveExitConfig:
+    first_take_profit_percent: float = 5.5
+    first_take_profit_fraction: float = 0.5
     protect_after_gain_percent: float = 20.0
     max_peak_giveback_percent: float = 9.0
     hard_reversal_5m_percent: float = -2.0
@@ -260,9 +262,13 @@ def evaluate_explosive_exit(*, entry_price, current_price, peak_price,
     if peak_gain >= config.protect_after_gain_percent and reversal_signals >= 2:
         return {"action": "exit_all", "reason": "چرخش سریع فشار بازار و شکست ساختار کوتاه‌مدت",
                 "peak_gain_percent": round(peak_gain, 2), "current_gain_percent": round(current_gain, 2)}
-    if peak_gain >= 30 and not partial_taken and current_gain > 15:
-        return {"action": "partial_exit", "fraction": 0.25,
-                "reason": "ذخیره بخشی از سود پس از رشد قدرتمند؛ باقی موقعیت برای ادامه موج حفظ شود"}
+    if current_gain >= config.first_take_profit_percent and not partial_taken:
+        return {
+            "action": "partial_exit",
+            "fraction": config.first_take_profit_fraction,
+            "reason": "هدف اولیه سود محقق شد؛ نیمی از موقعیت ذخیره و باقی با حد متحرک محافظت شود",
+            "current_gain_percent": round(current_gain, 2),
+        }
     if peak_gain >= config.protect_after_gain_percent:
         return {"action": "protect_profit", "reason": "سود به محدوده حفاظتی رسیده؛ حد متحرک باید نزدیک‌تر شود",
                 "peak_gain_percent": round(peak_gain, 2), "current_gain_percent": round(current_gain, 2)}
