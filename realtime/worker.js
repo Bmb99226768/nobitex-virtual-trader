@@ -54,6 +54,7 @@ export class NobitexStreamCoordinator {
     }
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
+    if (this.running && !this.client && path !== "/stop") await this._start();
     if (path === "/health" && request.method === "GET") {
       return json({ ok: true, ...this._healthSnapshot() });
     }
