@@ -4,11 +4,11 @@ import { MarketStreamPipeline } from "./market_stream_pipeline.js";
 
 function stats() {
   return {
-    "aaa-irt": {
+    "aaa-rls": {
       latest: "120000", volumeSrc: "1000", volumeDst: "120000000",
       dayChange: "1.2", bestBuy: "119000", bestSell: "121000", isClosed: false,
     },
-    "below-irt": {
+    "below-rls": {
       latest: "10000", volumeSrc: "10", volumeDst: "100000", dayChange: "0",
     },
     "btc-usdt": {
@@ -31,7 +31,7 @@ test("discovers all eligible markets and subscribes only public market channels"
   assert.equal(result.eligibleMarketCount, 1);
   assert.deepEqual(channels, [
     "public:market-stats-all",
-    "public:trades-AAAIRT",
+    "public:trades-aaa-rls",
   ]);
   assert.equal(events[0].entry_authorized, false);
   assert.equal(pipeline.snapshot().eligibleMarketCount, 1);
@@ -52,7 +52,7 @@ test("raises an early watch from live trade acceleration and positive buy flow o
   for (let i = 0; i < prices.length; i += 1) {
     const timestampMs = base + i * 8000;
     result = pipeline.handlePublication({
-      channel: "public:trades-AAAIRT",
+      channel: "public:trades-aaa-rls",
       data: {
         price: String(prices[i] * 10),
         time: timestampMs,
@@ -68,14 +68,14 @@ test("raises an early watch from live trade acceleration and positive buy flow o
   assert.ok(result.buyShare1m >= 0.52);
   assert.equal(result.entry_authorized, false);
   assert.equal(events.filter(item => item.type === "market_watch").length, 1);
-  assert.ok(addedChannels.includes("public:candle-AAAIRT-5"));
+  assert.ok(addedChannels.includes("public:candle-aaa-rls-5"));
 });
 
 test("does not promote an ineligible market or authorize a trade", () => {
   const pipeline = new MarketStreamPipeline();
   pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, 1000000);
   const result = pipeline.handlePublication({
-    channel: "public:trades-BELOWIRT",
+    channel: "public:trades-below-rls",
     data: { price: "10000", time: 1000000, type: "buy", volume: "100" },
   }, 1000000);
   assert.equal(result.type, "ignored_ineligible_trade");
@@ -88,7 +88,7 @@ test("normalizes live 5-minute candle updates without treating them as entry app
   const nowMs = 1_800_000_100_000;
   pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, nowMs);
   const candle = pipeline.handlePublication({
-    channel: "public:candle-AAAIRT-5",
+    channel: "public:candle-aaa-rls-5",
     data: { t: 1_800_000_000, o: 120000, h: 122000, l: 119000, c: 121000, v: 50 },
   }, nowMs);
   assert.equal(candle.type, "candle_update");
@@ -103,19 +103,19 @@ test("rejects stale trades and out-of-order candle updates", () => {
   pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, nowMs);
 
   const staleTrade = pipeline.handlePublication({
-    channel: "public:trades-AAAIRT",
+    channel: "public:trades-aaa-rls",
     data: { price: "120000", time: nowMs - 121_000, type: "buy", volume: "1" },
   }, nowMs);
   assert.equal(staleTrade.type, "ignored_stale_trade");
 
   const first = pipeline.handlePublication({
-    channel: "public:candle-AAAIRT-5",
+    channel: "public:candle-aaa-rls-5",
     data: { t: 1_800_000_000, o: 120000, h: 121000, l: 119000, c: 120500, v: 10 },
   }, nowMs);
   assert.equal(first.type, "candle_update");
 
   const older = pipeline.handlePublication({
-    channel: "public:candle-AAAIRT-5",
+    channel: "public:candle-aaa-rls-5",
     data: { t: 1_799_999_900, o: 120000, h: 121000, l: 119000, c: 120400, v: 9 },
   }, nowMs);
   assert.equal(older.type, "ignored_out_of_order_candle");
