@@ -117,6 +117,11 @@ export class NobitexStreamCoordinator {
       ...this.status,
       stale,
       pipeline: this.pipeline?.snapshot() || null,
+      stream: {
+        clientState: this.client?.state || "stopped",
+        subscribedChannelCount: this.client?.subscribed?.size || 0,
+        pendingSubscriptionCount: this.client?.pendingSubscriptions?.size || 0,
+      },
       pendingWatchEvents: this.events.length,
       droppedWatchEvents: this.droppedEvents,
       entry_authorized: false,
