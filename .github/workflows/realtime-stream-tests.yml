@@ -1,0 +1,25 @@
+name: Realtime stream protocol tests
+
+on:
+  push:
+    branches:
+      - fix/realtime-market-stream-runtime
+  pull_request:
+    branches:
+      - fix/explosive-watch-calibration
+      - feature/analysis-engine-port
+
+permissions:
+  contents: read
+
+jobs:
+  protocol-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run Centrifugo protocol tests
+        run: node --test realtime/centrifugo_protocol.test.js
