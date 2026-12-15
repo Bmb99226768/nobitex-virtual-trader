@@ -65,7 +65,15 @@ def run_scan_cycle(
         raise ValueError("request_delay_seconds cannot be negative")
     timestamp = int(time.time() if now is None else now)
     states = {str(k).upper(): dict(v) for k, v in (wave_states or {}).items()}
+    request_metrics = {}
+    symbol_timings = []
+    stats_started = time.perf_counter()
     markets = client.get_toman_markets()
+    stats_elapsed_ms = (time.perf_counter() - stats_started) * 1000
+    request_metrics["get_toman_markets"] = {
+        "count": 1, "total_ms": round(stats_elapsed_ms, 2),
+        "max_ms": round(stats_elapsed_ms, 2),
+    }
     selected, next_cursor = select_rotating_batch(
         markets,
         last_scanned_symbol=last_scanned_symbol,
@@ -84,10 +92,22 @@ def run_scan_cycle(
         if request_count and request_delay_seconds:
             sleep(request_delay_seconds)
         request_count += 1
-        return call(*args, **kwargs)
+        endpoint = getattr(call, "__name__", "unknown")
+        started = time.perf_counter()
+        try:
+            return call(*args, **kwargs)
+        finally:
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            metric = request_metrics.setdefault(
+                endpoint, {"count": 0, "total_ms": 0.0, "max_ms": 0.0}
+            )
+            metric["count"] += 1
+            metric["total_ms"] += elapsed_ms
+            metric["max_ms"] = max(metric["max_ms"], elapsed_ms)
 
     for market in selected:
         symbol = market.symbol
+        symbol_started = time.perf_counter()
         try:
             candles_5m = request(client.get_candles, symbol, "5", count=250)
             candles_1h = request(client.get_candles, symbol, "60", count=100)
@@ -137,7 +157,17 @@ def run_scan_cycle(
             })
             if symbol not in priority_set and not rotation_blocked:
                 successful_cursor = symbol
+            symbol_timings.append({
+                "symbol": symbol,
+                "elapsed_ms": round((time.perf_counter() - symbol_started) * 1000, 2),
+                "status": "ok",
+            })
         except Exception as exc:
+            symbol_timings.append({
+                "symbol": symbol,
+                "elapsed_ms": round((time.perf_counter() - symbol_started) * 1000, 2),
+                "status": "failed",
+            })
             if symbol not in priority_set:
                 rotation_blocked = True
             failures.append({
@@ -153,6 +183,19 @@ def run_scan_cycle(
         "scanned_market_count": len(results),
         "failed_market_count": len(failures),
         "request_count": request_count + 1,  # include the market-stats request
+        "request_metrics": {
+            key: {
+                "count": value["count"],
+                "total_ms": round(value["total_ms"], 2),
+                "max_ms": round(value["max_ms"], 2),
+                "average_ms": round(value["total_ms"] / value["count"], 2)
+                if value["count"] else 0,
+            }
+            for key, value in request_metrics.items()
+        },
+        "slowest_symbols": sorted(
+            symbol_timings, key=lambda item: item["elapsed_ms"], reverse=True
+        )[:10],
         # Advance only through the contiguous successful rotation prefix.
         # Continue scanning after a failure, but leave that symbol for retry.
         # Priority-only scans do not disturb the fair-rotation cursor.
