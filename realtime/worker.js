@@ -138,9 +138,14 @@ export class NobitexStreamCoordinator {
         onEvent: event => {
           if (event?.type === "market_watch") {
             const queued = this._appendWatchEvent(event);
-            this.forwardChain = this.forwardChain
-              .then(() => this._forwardWatchEvent(queued))
-              .catch(error => this._recordError(error));
+            if (queued) {
+              this.forwardChain = this.forwardChain
+                .then(async () => {
+                  await this._persistQueue();
+                  await this._forwardWatchEvent(queued);
+                })
+                .catch(error => this._recordError(error));
+            }
           }
         },
       });
@@ -211,14 +216,23 @@ export class NobitexStreamCoordinator {
   }
 
   _appendWatchEvent(event) {
+    if (this.events.length >= MAX_QUEUED_WATCH_EVENTS) {
+      const deliveredIndex = this.events.findIndex(
+        item => item.delivery_status === "delivered",
+      );
+      if (deliveredIndex >= 0) {
+        this.events.splice(deliveredIndex, 1);
+        this.droppedEvents += 1;
+      } else {
+        this.droppedEvents += 1;
+        this.status.lastError = "watch event queue is full; new event was not forwarded";
+        void this._persistQueue();
+        void this._persistStatus();
+        return null;
+      }
+    }
     const item = { sequence: this.nextSequence++, delivery_status: "pending", ...event };
     this.events.push(item);
-    if (this.events.length > MAX_QUEUED_WATCH_EVENTS) {
-      const excess = this.events.length - MAX_QUEUED_WATCH_EVENTS;
-      this.events.splice(0, excess);
-      this.droppedEvents += excess;
-    }
-    void this._persistQueue();
     return item;
   }
 
