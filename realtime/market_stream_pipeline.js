@@ -82,6 +82,9 @@ export class MarketStreamPipeline {
     if (tradeSymbol) {
       const trade = parseTrade(publication.data, tradeSymbol);
       if (!this.markets.has(trade.symbol)) return { type: "ignored_ineligible_trade", symbol: trade.symbol };
+      if (trade.timestampMs > nowMs + 30_000 || trade.timestampMs < nowMs - 120_000) {
+        return { type: "ignored_stale_trade", symbol: trade.symbol };
+      }
       this.counters.trades += 1;
       const rows = this.trades.get(trade.symbol) || [];
       rows.push(trade);
@@ -100,6 +103,13 @@ export class MarketStreamPipeline {
       const resolution = suffix.slice(split + 1);
       const candle = parseCandle(publication.data, symbol, resolution);
       if (!this.markets.has(candle.symbol)) return { type: "ignored_ineligible_candle", symbol: candle.symbol };
+      if (candle.time * 1000 > nowMs + 30_000 || candle.time * 1000 < nowMs - 10 * 60_000) {
+        return { type: "ignored_stale_candle", symbol: candle.symbol };
+      }
+      const previousCandle = this.latestCandles.get(candle.symbol);
+      if (previousCandle && candle.time < previousCandle.time) {
+        return { type: "ignored_out_of_order_candle", symbol: candle.symbol };
+      }
       this.counters.candles += 1;
       this.latestCandles.set(candle.symbol, candle);
       const event = { type: "candle_update", ...candle, receivedAtMs: nowMs, entry_authorized: false };
