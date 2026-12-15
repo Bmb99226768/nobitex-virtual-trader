@@ -162,6 +162,8 @@ class RunnerTests(unittest.TestCase):
         saved_payloads = []
 
         def request_json(url, *, method="GET", token, payload=None, timeout=20):
+            if url.endswith("/internal/control"):
+                return {"ok": True, "paused": False}
             if method == "GET":
                 return state
             saved_payloads.append(payload)
@@ -212,6 +214,30 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result["alerts_failed"], 1)
         self.assertEqual(calls[-1][1]["wave_states"]["AAAIRT"], previous)
 
+    def test_paused_runner_exits_before_state_read_scan_or_bale(self):
+        calls = []
+
+        class ForbiddenMarketClient:
+            def get_toman_markets(self):
+                raise AssertionError("market scan must not run while paused")
+
+        def request_json(url, *, method="GET", token, payload=None, timeout=20):
+            calls.append(url)
+            return {"ok": True, "paused": True}
+
+        def forbidden_bale(*args, **kwargs):
+            raise AssertionError("Bale must not be called while paused")
+
+        result = run_once(
+            bridge_url="https://worker.example", bridge_token="secret",
+            market_client=ForbiddenMarketClient(), request_json=request_json,
+            bale_sender=forbidden_bale,
+        )
+        self.assertTrue(result["paused"])
+        self.assertFalse(result["scan_started"])
+        self.assertEqual(result["paper_orders_executed"], 0)
+        self.assertEqual(calls, ["https://worker.example/internal/control"])
+
     def test_gets_state_scans_and_saves_before_returning(self):
         calls = []
         broker = PaperBroker()
@@ -231,7 +257,7 @@ class RunnerTests(unittest.TestCase):
             market_client=FakeMarketClient(), request_json=request_json,
             bale_sender=lambda *args, **kwargs: {"sent": True},
         )
-        self.assertEqual([x[0] for x in calls], ["GET", "POST"])
+        self.assertEqual([x[0] for x in calls], ["GET", "GET", "POST"])
         self.assertEqual(result["state_version"], 1)
         self.assertEqual(result["paper_orders_executed"], 0)
         self.assertFalse(result["trading_enabled"])
