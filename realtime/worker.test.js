@@ -173,14 +173,16 @@ test("public Worker authenticates control requests before routing to the Durable
     STREAM_CONTROL_TOKEN: "edge-secret",
     STREAM_COORDINATOR: {
       idFromName(name) {
-        assert.equal(name, "nobitex-public-markets");
-        return "mock-id";
+        return name;
       },
       get(id) {
-        assert.equal(id, "mock-id");
         return {
           async fetch(request) {
-            forwarded.push(request.headers.get("x-stream-control-verified"));
+            forwarded.push({
+              id,
+              path: new URL(request.url).pathname,
+              verified: request.headers.get("x-stream-control-verified"),
+            });
             return new Response(JSON.stringify({ ok: true }), {
               headers: { "content-type": "application/json" },
             });
@@ -196,5 +198,19 @@ test("public Worker authenticates control requests before routing to the Durable
 
   const allowed = await streamWorker.fetch(request("/health", { token: "edge-secret" }), env);
   assert.equal(allowed.status, 200);
-  assert.deepEqual(forwarded, ["true"]);
+  assert.deepEqual(forwarded, [{
+    id: "nobitex-public-markets-v2",
+    path: "/health",
+    verified: "true",
+  }]);
+
+  const legacyStop = await streamWorker.fetch(
+    request("/stop-legacy", { method: "POST", token: "edge-secret" }), env,
+  );
+  assert.equal(legacyStop.status, 200);
+  assert.deepEqual(forwarded[1], {
+    id: "nobitex-public-markets",
+    path: "/stop",
+    verified: "true",
+  });
 });
