@@ -27,6 +27,7 @@ export class NobitexStreamCoordinator {
     this.env = env;
     this.client = null;
     this.pipeline = null;
+    this.forwardChain = Promise.resolve();
     this.running = false;
     this.events = [];
     this.nextSequence = 1;
@@ -129,7 +130,9 @@ export class NobitexStreamCoordinator {
         onEvent: event => {
           if (event?.type === "market_watch") {
             const queued = this._appendWatchEvent(event);
-            void this._forwardWatchEvent(queued);
+            this.forwardChain = this.forwardChain
+              .then(() => this._forwardWatchEvent(queued))
+              .catch(error => this._recordError(error));
           }
         },
       });
@@ -140,6 +143,7 @@ export class NobitexStreamCoordinator {
         },
         onState: state => this._recordState(state),
         onError: error => this._recordError(error),
+        rotateAfterMs: ALARM_ROTATION_MS + 30_000,
       });
       this.status.startedAt = Date.now();
       this.client.start(["public:market-stats-all"]);
@@ -209,43 +213,50 @@ export class NobitexStreamCoordinator {
       await this._persistQueue();
       return false;
     }
-    try {
-      const response = await service.fetch(new Request(
-        "https://paper-engine/internal/market-watch",
-        {
-          method: "POST",
-          headers: {
-            "authorization": `Bearer ${token}`,
-            "content-type": "application/json",
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const response = await service.fetch(new Request(
+          "https://paper-engine/internal/market-watch",
+          {
+            method: "POST",
+            headers: {
+              "authorization": `Bearer ${token}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify(item),
           },
-          body: JSON.stringify(item),
-        },
-      ));
-      let payload = {};
-      try { payload = await response.json(); } catch { /* bounded generic failure below */ }
-      if (response.ok && payload?.ok === true) {
-        item.delivery_status = "delivered";
-        item.delivered_at = Date.now();
-        item.delivery_result = {
-          processed: payload.processed === true,
-          reason: payload.reason || null,
-          paper_orders_executed: payload.paper_orders_executed || 0,
-          state_version: payload.state_version || null,
-        };
-        delete item.delivery_error;
+        ));
+        let payload = {};
+        try { payload = await response.json(); } catch { /* bounded generic failure below */ }
+        if (response.ok && payload?.ok === true) {
+          item.delivery_status = "delivered";
+          item.delivered_at = Date.now();
+          item.delivery_result = {
+            processed: payload.processed === true,
+            reason: payload.reason || null,
+            paper_orders_executed: payload.paper_orders_executed || 0,
+            state_version: payload.state_version || null,
+          };
+          delete item.delivery_error;
+          await this._persistQueue();
+          return true;
+        }
+        if (response.status === 409 && attempt < 2) {
+          await new Promise(resolve => setTimeout(resolve, 400 * (2 ** attempt)));
+          continue;
+        }
+        item.delivery_status = response.status === 409 ? "pending" : "failed";
+        item.delivery_error = `paper engine returned HTTP ${response.status}`;
         await this._persistQueue();
-        return true;
+        return false;
+      } catch (error) {
+        item.delivery_status = "pending";
+        item.delivery_error = String(error?.message || error).slice(0, 200);
+        await this._persistQueue();
+        return false;
       }
-      item.delivery_status = response.status === 409 ? "pending" : "failed";
-      item.delivery_error = `paper engine returned HTTP ${response.status}`;
-      await this._persistQueue();
-      return false;
-    } catch (error) {
-      item.delivery_status = "pending";
-      item.delivery_error = String(error?.message || error).slice(0, 200);
-      await this._persistQueue();
-      return false;
     }
+    return false;
   }
 
   async _persistQueue() {
