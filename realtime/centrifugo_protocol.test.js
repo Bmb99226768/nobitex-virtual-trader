@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import {
   BoundedDeduper, buildSubscriptionPlan, connectCommand, decodeCentrifugoFrames,
   extractPublication, normalizeMarketSymbol, parseCandle, parseMarketStatsAll,
-  parseTrade, publicationDeduplicationKey, subscribeCommand,
+  parseTrade, publicationDeduplicationKey, subscribeCommand, toStreamMarketKey,
 } from "./centrifugo_protocol.js";
 
 test("decodes newline-delimited Centrifugo frames and ignores heartbeat whitespace", () => {
-  const frames = decodeCentrifugoFrames('{"id":1,"connect":{}}\n\n{"push":{"channel":"public:trades-BTCIRT","pub":{"data":"{}"}}}');
+  const frames = decodeCentrifugoFrames('{"id":1,"connect":{}}\n\n{"push":{"channel":"public:trades-btc-rls","pub":{"data":"{}"}}}');
   assert.equal(frames.length, 2);
   assert.deepEqual(connectCommand(), { id: 1, connect: {} });
 });
@@ -17,18 +17,20 @@ test("rejects malformed frames and private subscriptions", () => {
   assert.throws(() => subscribeCommand("private:trades", 2), /public/);
 });
 
-test("normalizes only IRT market symbols", () => {
+test("normalizes Nobitex RLS keys to internal IRT symbols and back", () => {
+  assert.equal(normalizeMarketSymbol("btc-rls"), "BTCIRT");
   assert.equal(normalizeMarketSymbol("btc-irt"), "BTCIRT");
   assert.equal(normalizeMarketSymbol("ETHIRT"), "ETHIRT");
   assert.equal(normalizeMarketSymbol("BTCUSDT"), null);
+  assert.equal(toStreamMarketKey("BTCIRT"), "btc-rls");
 });
 
 test("parses market-stats-all, converts Rials to Toman, and enforces strict price bounds", () => {
   const markets = parseMarketStatsAll({
-    "btc-irt": { latest: "300000000", volumeSrc: "2", volumeDst: "600000000", dayChange: "3.2" },
-    "low-irt": { latest: "10000", volumeSrc: "1", volumeDst: "10000" },
-    "high-irt": { latest: "5000000", volumeSrc: "1", volumeDst: "10000" },
-    "closed-irt": { latest: "120000", volumeSrc: "1", volumeDst: "120000", isClosed: true },
+    "btc-rls": { latest: "300000000", volumeSrc: "2", volumeDst: "600000000", dayChange: "3.2" },
+    "low-rls": { latest: "10000", volumeSrc: "1", volumeDst: "10000" },
+    "high-rls": { latest: "5000000", volumeSrc: "1", volumeDst: "10000" },
+    "closed-rls": { latest: "120000", volumeSrc: "1", volumeDst: "120000", isClosed: true },
     "eth-usdt": { latest: "1000000", volumeSrc: "1", volumeDst: "10000" },
   });
   assert.equal(markets.length, 4);
@@ -42,7 +44,7 @@ test("parses market-stats-all, converts Rials to Toman, and enforces strict pric
 });
 
 test("parses public trades and OHLC candle payloads into Toman", () => {
-  const trade = parseTrade({ price: "125000", time: 1760000000000, type: "buy", volume: "4" }, "btc-irt");
+  const trade = parseTrade({ price: "125000", time: 1760000000000, type: "buy", volume: "4" }, "btc-rls");
   assert.deepEqual(trade, {
     symbol: "BTCIRT", side: "buy", priceToman: 12500,
     volume: 4, timestampMs: 1760000000000,
@@ -78,6 +80,7 @@ test("keeps all-market discovery and respects the 450-channel cap with rotating 
   assert.equal(plan.subscribedSymbols[0], "COIN229IRT");
   assert.equal(plan.deferredSymbols.length, 51);
   assert.ok(plan.channels.every(channel => channel.startsWith("public:")));
+  assert.ok(plan.channels.includes("public:trades-coin000-rls"));
   const rotated = buildSubscriptionPlan(markets, { cursor: plan.nextCursor });
   assert.equal(rotated.channels.length, 450);
   assert.ok(rotated.subscribedSymbols.includes(plan.deferredSymbols[0]));
