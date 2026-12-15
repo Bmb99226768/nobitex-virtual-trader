@@ -17,6 +17,12 @@
       "new_sqlite_classes": ["NobitexStreamCoordinator"]
     }
   ],
+  "services": [
+    {
+      "binding": "PAPER_ENGINE",
+      "service": "nobitex-virtual-trader"
+    }
+  ],
   "observability": {
     "enabled": true,
     "logs": {
