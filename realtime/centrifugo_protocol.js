@@ -78,8 +78,14 @@ export function subscribeCommand(channel, id) {
 
 export function normalizeMarketSymbol(raw) {
   if (typeof raw !== "string") return null;
-  const match = raw.trim().toUpperCase().match(/^([A-Z0-9]+)-?IRT$/);
+  const match = raw.trim().toUpperCase().match(/^([A-Z0-9]+)-?(?:IRT|RLS)$/);
   return match ? `${match[1]}IRT` : null;
+}
+
+export function toStreamMarketKey(rawSymbol) {
+  const symbol = normalizeMarketSymbol(rawSymbol);
+  if (!symbol) throw new StreamProtocolError("Invalid IRT market symbol");
+  return `${symbol.slice(0, -3).toLowerCase()}-rls`;
 }
 
 export function parseMarketStatsAll(rawData) {
@@ -207,7 +213,7 @@ export function buildSubscriptionPlan(markets, {
   let nextCursor = String(cursor || "").toUpperCase();
   for (const symbol of ordered) {
     if (channels.length + 1 <= maxChannels) {
-      channels.push(`public:trades-${symbol}`);
+      channels.push(`public:trades-${toStreamMarketKey(symbol)}`);
       subscribedSymbols.push(symbol);
       if (!prioritySet.has(symbol)) nextCursor = symbol;
     } else {
