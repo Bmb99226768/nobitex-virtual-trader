@@ -319,22 +319,32 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         str(item.get("symbol", "")).upper(): item
         for item in execution.get("actions", []) if isinstance(item, dict)
     }
-    entry_diagnostics = []
+    # Keep a compact decision record for EVERY successfully analyzed market.
+    # This is diagnostic only: it never changes entry gates or order execution.
+    market_diagnostics = []
     for row in scan.get("results", []):
         analysis = row.get("analysis") or {}
         ordinary = row.get("ordinary_opportunity") or {}
         explosive = row.get("explosive_opportunity") or {}
         setup = analysis.get("setup") or {}
         fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
-        if not (
-            explosive.get("stage") == "explosive_entry_candidate"
-            or setup.get("stage") == "momentum_alert"
-            or fast.get("early_impulse") is True
-        ):
-            continue
+        frames = analysis.get("timeframes") or {}
+        timeframe_diagnostics = {}
+        for timeframe in ("5m", "15m", "1h", "4h"):
+            frame = frames.get(timeframe) or {}
+            structure = frame.get("market_structure") or {}
+            timeframe_diagnostics[timeframe] = {
+                "status": frame.get("status"),
+                "structure": structure.get("status"),
+                "rsi14": frame.get("rsi14"),
+                "rvol20": frame.get("rvol20"),
+            }
         symbol = str(row.get("symbol", "")).upper()
-        entry_diagnostics.append({
+        market_diagnostics.append({
             "symbol": symbol,
+            "price_toman": row.get("price_toman"),
+            "day_change_percent": row.get("day_change_percent"),
+            "analysis_status": analysis.get("status"),
             "ordinary_stage": ordinary.get("stage"),
             "ordinary_score": ordinary.get("score"),
             "ordinary_reasons": ordinary.get("reasons") or [],
@@ -342,7 +352,8 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
             "explosive_stage": explosive.get("stage"),
             "explosive_reasons": explosive.get("reasons") or [],
             "setup_stage": setup.get("stage"),
-            "setup_entry_context": setup.get("entry_context") or {},
+            "setup_reasons": setup.get("reasons") or [],
+            "timeframes": timeframe_diagnostics,
             "fast_momentum": {
                 "early_impulse": fast.get("early_impulse"),
                 "volume_demand_confirmed": fast.get("volume_demand_confirmed"),
@@ -350,6 +361,13 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
             },
             "paper_action": action_by_symbol.get(symbol),
         })
+    # Retain the former focused list for quick review of promising setups.
+    entry_diagnostics = [
+        item for item in market_diagnostics
+        if item.get("explosive_stage") == "explosive_entry_candidate"
+        or item.get("setup_stage") == "momentum_alert"
+        or (item.get("fast_momentum") or {}).get("early_impulse") is True
+    ]
 
     summary = {
         "ok": True,
@@ -365,6 +383,8 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "request_metrics": scan.get("request_metrics", {}),
         "slowest_symbols": scan.get("slowest_symbols", []),
         "entry_diagnostics": entry_diagnostics[:12],
+        "market_diagnostics": market_diagnostics,
+        "market_diagnostics_count": len(market_diagnostics),
         "ordinary_entry_stages": ordinary_stages,
         "explosive_stages": explosive_stages,
         "state_version": saved.get("version"),
