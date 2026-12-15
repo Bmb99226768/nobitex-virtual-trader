@@ -80,8 +80,9 @@ async def write_persistent_state(database, payload):
     version = await repository.save(
         broker,
         timestamp=payload["timestamp"],
-        event_type="github_actions_cycle",
+        event_type=payload.get("event_type", "github_actions_cycle"),
         wave_states=payload["wave_states"],
         last_scanned_symbol=payload.get("last_scanned_symbol"),
+        event_metadata=payload.get("event_metadata"),
     )
     return {"saved": True, "conflict": False, "version": version}
