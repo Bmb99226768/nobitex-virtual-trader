@@ -52,8 +52,8 @@ class RunnerTests(unittest.TestCase):
         }])
         self.assertEqual(len(messages), 1)
         message = messages[0]["message"]
-        self.assertIn("\\n", message)
-        self.assertNotIn("\\\\n", message)
+        self.assertIn("\n", message)
+        self.assertNotIn("\\n", message)
         self.assertIn("ارزش موقعیت: 120000 تومان", message)
         self.assertIn("بودجه ریسک این معامله: 100000 تومان", message)
         self.assertIn("فاصله از ورود: 2.5٪", message)
