@@ -148,6 +148,7 @@ def _paper_trade_messages(actions):
                 f"مقدار فروخته‌شده: {filled}\n"
                 f"میانگین قیمت اجرا: {order.get('average_fill_price')} تومان\n"
                 f"کارمزد فروش: {order.get('fees_toman', 'نامشخص')} تومان\n"
+                f"سود/زیان تحقق‌یافته این خروج: {item.get('realized_pnl_delta_toman', 'نامشخص')} تومان\n"
                 f"حد ضرر هنگام خروج: {item.get('stop_price', 'نامشخص')} تومان\n"
                 "این خروج شبیه‌سازی شده است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
             )
