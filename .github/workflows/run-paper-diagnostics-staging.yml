@@ -62,6 +62,7 @@ jobs:
           echo "Verified credentials for staging diagnostics only."
 
       - name: Rotate staging-only internal API token
+        id: rotate_token
         shell: bash
         run: |
           set -euo pipefail
@@ -70,8 +71,9 @@ jobs:
           printf '%s' "$INTERNAL_API_TOKEN" | npx --yes wrangler@4 secret put INTERNAL_API_TOKEN --config wrangler.staging.jsonc
           echo "INTERNAL_API_TOKEN=$INTERNAL_API_TOKEN" >> "$GITHUB_ENV"
           echo "CLOUDFLARE_STATE_TOKEN=$INTERNAL_API_TOKEN" >> "$GITHUB_ENV"
+          echo "token=$INTERNAL_API_TOKEN" >> "$GITHUB_OUTPUT"
 
-      - name: Verify and enable staging paper trader
+      - name: Verify staging control and state bridge
         shell: bash
         run: |
           set -euo pipefail
@@ -88,7 +90,14 @@ jobs:
                   -H "Content-Type: application/json" \
                   -d '{"paused":false}' | jq -e '.ok == true and .paused == false' >/dev/null
               fi
-              echo "Staging paper trader authenticated and unpaused."
+              state_status="$(curl --silent --show-error --max-time 10 -o /tmp/staging-state.json -w '%{http_code}' \
+                "$CLOUDFLARE_STATE_URL/internal/state" -H "Authorization: Bearer $INTERNAL_API_TOKEN" -H "Accept: application/json" || true)"
+              if [ "$state_status" != "200" ] || ! jq -e '.ok == true and (.version | type == "number")' /tmp/staging-state.json >/dev/null; then
+                echo "Staging state bridge preflight failed; HTTP $state_status"
+                cat /tmp/staging-state.json || true
+                exit 1
+              fi
+              echo "Staging control and state endpoints authenticated."
               exit 0
             fi
             sleep 3
@@ -98,6 +107,8 @@ jobs:
           exit 1
 
       - name: Run one full-universe diagnostic paper cycle
+        env:
+          CLOUDFLARE_STATE_TOKEN: ${{ steps.rotate_token.outputs.token }}
         run: uv run python -m runtime.github_actions_runner
 
       - name: Confirm staging-only paper execution
