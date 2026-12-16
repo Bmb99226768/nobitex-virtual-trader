@@ -1,0 +1,1 @@
+{"purpose":"Deploy tested per-market paper-trading diagnostics to isolated staging Worker only","source_branch":"feature/paper-trade-diagnostics","source_commit":"29e3e4a7fa35ae37c1bf03f9eab52b12ab3717fe","production":false,"live_orders":false}
