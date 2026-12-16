@@ -1,1 +1,1 @@
-{"purpose":"Run full-universe per-market decision diagnostics on isolated staging only","source_branch":"feature/paper-trade-diagnostics","source_commit":"29e3e4a7fa35ae37c1bf03f9eab52b12ab3717fe","markets":162,"production":false,"live_orders":false}
+{"purpose":"Run full-universe per-market decision diagnostics on isolated staging only","source_branch":"feature/paper-trade-diagnostics","source_commit":"29e3e4a7fa35ae37c1bf03f9eab52b12ab3717fe","markets":162,"attempt":2,"production":false,"live_orders":false}
