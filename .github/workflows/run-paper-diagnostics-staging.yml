@@ -1,0 +1,105 @@
+name: Run Full-Universe Paper Diagnostics on Staging
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".staging-ops/run-paper-diagnostics.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-staging-paper-cycle
+  cancel-in-progress: false
+
+jobs:
+  staging-paper-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
+      BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
+      CLOUDFLARE_STATE_URL: https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev
+      SCAN_BATCH_SIZE: "162"
+      NOBITEX_REQUEST_DELAY_SECONDS: "0.75"
+    steps:
+      - name: Checkout tested per-market diagnostics branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/paper-trade-diagnostics
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install runtime dependencies
+        run: uv sync
+
+      - name: Verify staging credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$BALE_BOT_TOKEN"
+          test -n "$BALE_CHAT_ID"
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/user/tokens/verify")"
+          echo "$response" | jq -e '.success == true and .result.status == "active"' >/dev/null
+          echo "Verified credentials for staging diagnostics only."
+
+      - name: Rotate staging-only internal API token
+        shell: bash
+        run: |
+          set -euo pipefail
+          INTERNAL_API_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$INTERNAL_API_TOKEN"
+          printf '%s' "$INTERNAL_API_TOKEN" | npx --yes wrangler@4 secret put INTERNAL_API_TOKEN --config wrangler.staging.jsonc
+          echo "INTERNAL_API_TOKEN=$INTERNAL_API_TOKEN" >> "$GITHUB_ENV"
+          echo "CLOUDFLARE_STATE_TOKEN=$INTERNAL_API_TOKEN" >> "$GITHUB_ENV"
+
+      - name: Verify and enable staging paper trader
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="$CLOUDFLARE_STATE_URL/internal/control"
+          status="000"
+          for attempt in $(seq 1 12); do
+            status="$(curl --silent --show-error --max-time 10 -o /tmp/staging-control.json -w '%{http_code}' \
+              "$endpoint" -H "Authorization: Bearer $INTERNAL_API_TOKEN" -H "Accept: application/json" || true)"
+            if [ "$status" = "200" ] && jq -e '.ok == true and (.paused | type == "boolean")' /tmp/staging-control.json >/dev/null; then
+              paused="$(jq -r '.paused' /tmp/staging-control.json)"
+              if [ "$paused" = "true" ]; then
+                curl --fail-with-body --silent --show-error --max-time 10 -X POST "$endpoint" \
+                  -H "Authorization: Bearer $INTERNAL_API_TOKEN" \
+                  -H "Content-Type: application/json" \
+                  -d '{"paused":false}' | jq -e '.ok == true and .paused == false' >/dev/null
+              fi
+              echo "Staging paper trader authenticated and unpaused."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Staging control endpoint authentication failed; HTTP $status"
+          cat /tmp/staging-control.json || true
+          exit 1
+
+      - name: Run one full-universe diagnostic paper cycle
+        run: uv run python -m runtime.github_actions_runner
+
+      - name: Confirm staging-only paper execution
+        if: always()
+        run: echo "This run targets the staging Worker and paper broker only; no live exchange orders are enabled."
