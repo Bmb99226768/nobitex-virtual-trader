@@ -2,7 +2,7 @@ name: Nobitex Staging Virtual Trader Cycle
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       batch_size:
@@ -29,7 +29,7 @@ jobs:
       BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
       BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
       SCAN_BATCH_SIZE: ${{ inputs.batch_size || '162' }}
-      NOBITEX_REQUEST_DELAY_SECONDS: "0.75"
+      NOBITEX_REQUEST_DELAY_SECONDS: "0.5"
     steps:
       - name: Checkout isolated staging strategy
         uses: actions/checkout@v4
