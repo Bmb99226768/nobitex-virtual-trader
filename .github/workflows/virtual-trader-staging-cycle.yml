@@ -46,6 +46,14 @@ jobs:
           if host != "nobitex-virtual-trader-staging.maryam-bahram95.workers.dev":
               raise SystemExit("Refusing to run: state bridge is not the isolated staging Worker")
           PY
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+      - name: Install Python Worker dependencies
+        run: uv sync
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -59,6 +67,7 @@ jobs:
           echo "::add-mask::$token"
           echo "token=$token" >> "$GITHUB_OUTPUT"
           printf '%s' "$token" | npx --yes wrangler@4 secret put INTERNAL_API_TOKEN --config wrangler.staging.jsonc
+          uv run pywrangler deploy --config wrangler.staging.jsonc
           sleep 8
           curl --fail-with-body --silent --show-error \
             -H "Authorization: Bearer $token" \
