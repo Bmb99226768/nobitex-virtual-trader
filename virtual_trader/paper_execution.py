@@ -23,6 +23,8 @@ class PaperExecutionConfig:
     entry_slippage_rate: float = 0.001
     exit_slippage_rate: float = 0.001
     max_spread_percent: float = 2.0
+    explosive_max_spread_percent: float = 1.2
+    explosive_minimum_locked_profit_percent: float = 2.0
     position_allocation_fraction: float = 1 / 3
     stop_atr_multiple: float = 2.0
     support_buffer_atr: float = 0.25
@@ -39,6 +41,10 @@ class PaperExecutionConfig:
                 raise ValueError(f"{name} must be in [0, 0.1)")
         if not 0 < self.position_allocation_fraction <= 1:
             raise ValueError("position_allocation_fraction must be in (0, 1]")
+        if not 0 < self.explosive_max_spread_percent <= self.max_spread_percent:
+            raise ValueError("explosive_max_spread_percent must be positive and no wider than max_spread_percent")
+        if not 0 < self.explosive_minimum_locked_profit_percent <= 5:
+            raise ValueError("explosive_minimum_locked_profit_percent must be in (0, 5]")
 
 
 def _levels(book, side):
@@ -87,33 +93,6 @@ def _frame_values(analysis):
     if atr <= 0 or support is None or swing is None:
         return None, None, None
     return atr, support, swing
-
-
-def _explosive_entry_gate(analysis, explosive):
-    """Require independent short-term and higher-timeframe context for early entry."""
-    reasons = []
-    setup = (analysis or {}).get("setup") or {}
-    context = setup.get("entry_context") or {}
-    fast = (((analysis or {}).get("short_wave") or {}).get("fast_momentum") or {})
-    if (explosive or {}).get("stage") != "explosive_entry_candidate":
-        reasons.append("موتور موج انفجاری هنوز فرصت ورود را تأیید نکرده است")
-    if setup.get("stage") != "momentum_alert":
-        reasons.append("زمینه روند چندتایم‌فریمی به مرحله هشدار روند نرسیده است")
-    for key, label in (
-        ("five_minute_uptrend", "ساختار ۵ دقیقه‌ای صعودی نیست"),
-        ("fifteen_minute_uptrend", "ساختار ۱۵ دقیقه‌ای صعودی نیست"),
-        ("hourly_context_up", "زمینه یک‌ساعته صعودی نیست"),
-        ("four_hour_not_downtrend", "روند ۴ ساعته نزولی است"),
-        ("fast_impulse", "تداوم شتاب کوتاه‌مدت تأیید نشده است"),
-        ("volume_demand_confirmed", "حجم و فشار تقاضا تأیید نشده است"),
-    ):
-        if context.get(key) is not True:
-            reasons.append(label)
-    if fast.get("early_impulse") is not True:
-        reasons.append("موتور شتاب سریع، موج کوتاه‌مدت را تأیید نکرده است")
-    if fast.get("volume_demand_confirmed") is not True:
-        reasons.append("تأیید حجم/تقاضای موتور سریع برقرار نیست")
-    return not reasons, reasons
 
 
 def execute_paper_cycle(
@@ -187,6 +166,7 @@ def execute_paper_cycle(
                     orderbook_imbalance=imbalance,
                     below_micro_support=float(row["price_toman"]) < float(swing),
                     protective_atr=atr,
+                    minimum_locked_profit_percent=cfg.explosive_minimum_locked_profit_percent,
                     exit_slippage_rate=cfg.exit_slippage_rate,
                 )
                 if explosive_result.get("exit_order") is not None:
@@ -194,7 +174,6 @@ def execute_paper_cycle(
                         "action": "exit_submitted",
                         "exit_order": explosive_result["exit_order"],
                         "exit_decision": explosive_result.get("decision"),
-                        "profit_lock_stop": explosive_result.get("profit_lock_stop"),
                     })
                 elif explosive_result.get("status") == "profit_protected":
                     action_record.update({
@@ -216,30 +195,18 @@ def execute_paper_cycle(
             break
         ordinary = row.get("ordinary_opportunity") or {}
         explosive = row.get("explosive_opportunity") or {}
-        analysis, book = row.get("analysis") or {}, row.get("order_book") or {}
-        ordinary_ready = ordinary.get("stage") == "entry_candidate"
-        explosive_ready, explosive_blocks = _explosive_entry_gate(analysis, explosive)
-        if not ordinary_ready and not explosive_ready:
-            setup_stage = ((analysis.get("setup") or {}).get("stage"))
-            fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
-            if (
-                explosive.get("stage") == "explosive_entry_candidate"
-                or setup_stage == "momentum_alert"
-                or fast.get("early_impulse") is True
-            ):
-                actions.append({
-                    "symbol": symbol,
-                    "action": "entry_blocked",
-                    "reason": "شرایط ورود کامل نبود؛ موقعیت باز نشد",
-                    "ordinary_stage": ordinary.get("stage", "missing"),
-                    "ordinary_reasons": ordinary.get("reasons") or [],
-                    "ordinary_blocks": ordinary.get("blocks") or [],
-                    "setup_stage": setup_stage,
-                    "explosive_stage": explosive.get("stage", "missing"),
-                    "explosive_gate_reasons": explosive_blocks,
-                })
+        # The two entry engines are independent: a fresh explosive setup may
+        # enter without waiting for the slower 1h/4h trend engine. Both paths
+        # still pass the same risk sizing, stop, liquidity and broker controls.
+        if explosive.get("stage") == "explosive_entry_candidate":
+            entry_strategy = "explosive"
+            entry_spread_limit = cfg.explosive_max_spread_percent
+        elif ordinary.get("stage") == "entry_candidate":
+            entry_strategy = "ordinary"
+            entry_spread_limit = cfg.max_spread_percent
+        else:
             continue
-        entry_strategy = "explosive" if explosive_ready else "ordinary"
+        analysis, book = row.get("analysis") or {}, row.get("order_book") or {}
         atr, support, _ = _frame_values(analysis)
         try:
             price = float(row["price_toman"])
@@ -247,8 +214,8 @@ def execute_paper_cycle(
             spread = float(book.get("spread_percent"))
             if not asks or not bids or bids[0][0] >= asks[0][0]:
                 raise ValueError("دفتر سفارش معتبر نیست")
-            if spread < 0 or spread > cfg.max_spread_percent:
-                raise ValueError("اسپرد از سقف مجاز بیشتر است")
+            if spread < 0 or spread > entry_spread_limit:
+                raise ValueError("اسپرد از سقف مجاز این موتور بیشتر است")
             if atr is None:
                 raise ValueError("داده ATR و حمایت کافی نیست")
             entry_reference = asks[0][0]
@@ -334,6 +301,7 @@ def execute_paper_cycle(
                     ),
                 },
                 "strategy": entry_strategy,
+                "entry_engine": entry_strategy,
             })
         except Exception as exc:
             errors.append({"symbol": symbol, "stage": "entry",
