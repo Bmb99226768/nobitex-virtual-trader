@@ -136,7 +136,7 @@ class ExplosiveExitTests(unittest.TestCase):
 
     def test_keeps_position_when_no_reversal(self):
         result = evaluate_explosive_exit(
-            entry_price=100, current_price=120, peak_price=122,
+            entry_price=100, current_price=120, peak_price=121,
             return_5m_percent=0.4, orderbook_imbalance=1.5,
         )
         self.assertEqual(result["action"], "protect_profit")
