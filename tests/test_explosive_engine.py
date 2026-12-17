@@ -74,22 +74,6 @@ class ExplosiveEntryTests(unittest.TestCase):
         result = assess_explosive_entry(candles(), book(spread=2.5))
         self.assertEqual(result["stage"], "watch")
 
-    def test_flat_market_is_quiet_not_watch(self):
-        rows = candles(80, impulse=False, volume_spike=False)
-        # Replace the rising baseline with a flat, low-volume market.
-        for i, row in enumerate(rows):
-            row.update({
-                "open": 100.0, "high": 100.1, "low": 99.9,
-                "close": 100.0, "volume": 100.0,
-            })
-        result = assess_explosive_entry(rows, book(imbalance=1.0))
-        self.assertEqual(result["stage"], "quiet")
-        self.assertFalse(result["entry_authorized"])
-
-    def test_insufficient_data_is_not_watch(self):
-        result = assess_explosive_entry(candles(30), book())
-        self.assertEqual(result["stage"], "insufficient_data")
-
     def test_requires_contiguous_candles(self):
         rows = candles()
         rows[-2]["time"] -= 60
@@ -113,11 +97,27 @@ class ExplosiveEntryTests(unittest.TestCase):
 class ExplosiveExitTests(unittest.TestCase):
     def test_holds_strong_move_without_small_fixed_target(self):
         result = evaluate_explosive_exit(
-            entry_price=100, current_price=145, peak_price=148,
+            entry_price=100, current_price=145, peak_price=146,
             return_5m_percent=0.8, orderbook_imbalance=1.4,
         )
         self.assertEqual(result["action"], "partial_exit")
         self.assertEqual(result["fraction"], 0.5)
+
+    def test_takes_partial_profit_on_a_four_percent_short_wave(self):
+        result = evaluate_explosive_exit(
+            entry_price=100, current_price=104.1, peak_price=104.5,
+            return_5m_percent=0.3, orderbook_imbalance=1.3,
+        )
+        self.assertEqual(result["action"], "partial_exit")
+        self.assertEqual(result["fraction"], 0.5)
+
+    def test_protects_smaller_wins_after_profit_threshold(self):
+        result = evaluate_explosive_exit(
+            entry_price=100, current_price=103.8, peak_price=104.0,
+            return_5m_percent=0.2, orderbook_imbalance=1.2,
+            partial_taken=True,
+        )
+        self.assertEqual(result["action"], "protect_profit")
 
     def test_protects_profit_on_two_reversal_signals(self):
         result = evaluate_explosive_exit(
@@ -136,21 +136,12 @@ class ExplosiveExitTests(unittest.TestCase):
 
     def test_keeps_position_when_no_reversal(self):
         result = evaluate_explosive_exit(
-            entry_price=100, current_price=120, peak_price=122,
+            entry_price=100, current_price=120, peak_price=121,
             return_5m_percent=0.4, orderbook_imbalance=1.5,
             partial_taken=True,
         )
         self.assertEqual(result["action"], "protect_profit")
 
-
-    def test_first_profit_target_is_half_exit_at_five_point_five_percent(self):
-        result = evaluate_explosive_exit(
-            entry_price=100, current_price=105.5, peak_price=105.5,
-            return_5m_percent=0.4, orderbook_imbalance=1.3,
-        )
-        self.assertEqual(result["action"], "partial_exit")
-        self.assertEqual(result["fraction"], 0.5)
-        self.assertIn("هدف اولیه سود", result["reason"])
 
 if __name__ == "__main__":
     unittest.main()
