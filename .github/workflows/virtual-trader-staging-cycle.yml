@@ -1,6 +1,8 @@
 name: Nobitex Staging Virtual Trader Cycle
 
 on:
+  schedule:
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       batch_size:
@@ -21,8 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      CLOUDFLARE_STATE_URL: ${{ secrets.CLOUDFLARE_STATE_URL }}
-      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_STATE_TOKEN }}
+      CLOUDFLARE_STATE_URL: https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev
+      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_STATE_TOKEN }}
       BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
       BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
       SCAN_BATCH_SIZE: ${{ inputs.batch_size || '162' }}
