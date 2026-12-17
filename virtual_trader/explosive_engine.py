@@ -25,6 +25,8 @@ class ExplosiveConfig:
     max_3h_extension: float = 30.0
     breakout_buffer_percent: float = 0.15
     min_confirmations: int = 3
+    strong_5m_impulse_percent: float = 2.0
+    strong_10m_impulse_percent: float = 3.0
 
 
 @dataclass(frozen=True)
@@ -32,12 +34,12 @@ class ExplosiveExitConfig:
     # Short-wave exits are calibrated for frequent, smaller wins rather than
     # waiting for a 20-30% move. Thresholds are gross price moves; fees and
     # slippage are handled separately by the paper execution/risk layer.
-    protect_after_gain_percent: float = 3.5
-    max_peak_giveback_percent: float = 1.2
-    hard_reversal_5m_percent: float = -1.2
-    minimum_peak_gain_for_giveback_exit: float = 3.5
-    partial_take_profit_gain_percent: float = 4.2
-    minimum_current_gain_for_partial: float = 3.0
+    protect_after_gain_percent: float = 3.2
+    max_peak_giveback_percent: float = 0.9
+    hard_reversal_5m_percent: float = -0.8
+    minimum_peak_gain_for_giveback_exit: float = 3.2
+    partial_take_profit_gain_percent: float = 3.8
+    minimum_current_gain_for_partial: float = 3.2
     partial_exit_fraction: float = 0.5
 
 
@@ -133,6 +135,12 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
                 "reasons": ["در داده کندلی ۶ ساعت اخیر وقفه وجود دارد"]}
     returns = {f"{m}m": _window_return(rows, m // 5) for m in (5, 10, 15, 30, 60, 120, 180, 240, 300, 360)}
     base["returns"] = {k: round(v, 3) if v is not None else None for k, v in returns.items()}
+    # A 2%/5m or 3%/10m burst is recorded as strong momentum evidence,
+    # not a mandatory entry threshold; volume/order-book confirmation remains required.
+    base["strong_short_impulse"] = bool(
+        (returns["5m"] is not None and returns["5m"] >= config.strong_5m_impulse_percent)
+        or (returns["10m"] is not None and returns["10m"] >= config.strong_10m_impulse_percent)
+    )
 
     last = rows[-1]
     prior = rows[-13:-1]
