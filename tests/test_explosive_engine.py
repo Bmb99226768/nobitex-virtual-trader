@@ -97,7 +97,7 @@ class ExplosiveEntryTests(unittest.TestCase):
 class ExplosiveExitTests(unittest.TestCase):
     def test_holds_strong_move_without_small_fixed_target(self):
         result = evaluate_explosive_exit(
-            entry_price=100, current_price=145, peak_price=148,
+            entry_price=100, current_price=145, peak_price=146,
             return_5m_percent=0.8, orderbook_imbalance=1.4,
         )
         self.assertEqual(result["action"], "partial_exit")
@@ -138,6 +138,7 @@ class ExplosiveExitTests(unittest.TestCase):
         result = evaluate_explosive_exit(
             entry_price=100, current_price=120, peak_price=121,
             return_5m_percent=0.4, orderbook_imbalance=1.5,
+            partial_taken=True,
         )
         self.assertEqual(result["action"], "protect_profit")
 
