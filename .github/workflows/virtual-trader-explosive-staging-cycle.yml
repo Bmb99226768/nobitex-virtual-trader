@@ -1,0 +1,51 @@
+name: Isolated Explosive Paper Trading Cycle (Staging)
+
+on:
+  push:
+    branches:
+      - staging/independent-explosive-paper-entry
+    paths:
+      - ".github/workflows/virtual-trader-explosive-staging-cycle.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-explosive-paper-staging-cycle
+  cancel-in-progress: false
+
+jobs:
+  explosive-paper-cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_STATE_URL: https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev
+      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_STATE_TOKEN }}
+      BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
+      BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
+      SCAN_BATCH_SIZE: "162"
+      NOBITEX_REQUEST_DELAY_SECONDS: "0.5"
+    steps:
+      - name: Checkout isolated staging branch only
+        uses: actions/checkout@v4
+        with:
+          ref: staging/independent-explosive-paper-entry
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate isolated staging bridge credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_STATE_TOKEN" || {
+            echo "Missing repository Actions secret: CLOUDFLARE_STAGING_STATE_TOKEN"
+            exit 1
+          }
+          test "$CLOUDFLARE_STATE_URL" = "https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev"
+          echo "Confirmed: this cycle can connect only to the isolated staging Worker."
+
+      - name: Run one full-universe explosive paper cycle
+        run: python -m runtime.github_actions_runner
