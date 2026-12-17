@@ -96,13 +96,13 @@ class PositionManagerTests(unittest.TestCase):
 
     def test_explosive_profit_protection_locks_fee_aware_net_gain(self):
         position = self.broker.positions["BTCIRT"]
-        position.high_watermark = Decimal("114.5")
+        position.high_watermark = Decimal("114.0")
         deep_book = {
             "bids": [[114, 100], [113, 100]],
             "asks": [[115, 100], [116, 100]],
         }
         result = supervise_explosive_position(
-            self.broker, "BTCIRT", current_price=114.5, order_book=deep_book,
+            self.broker, "BTCIRT", current_price=114.0, order_book=deep_book,
             fee_rate=0.0025, timestamp=9, return_5m_percent=0.2,
             orderbook_imbalance=1.3, protective_atr=0.5,
             minimum_locked_profit_percent=2.5, exit_slippage_rate=0.001,
