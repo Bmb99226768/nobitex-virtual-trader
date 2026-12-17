@@ -1,6 +1,9 @@
 name: Deploy Isolated Virtual Trader Staging
 
 on:
+  push:
+    branches:
+      - "staging/independent-explosive-paper-entry"
   workflow_dispatch:
 
 permissions:
