@@ -36,9 +36,13 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_STATE_URL"
           test -n "$CLOUDFLARE_STATE_TOKEN"
-          case "$CLOUDFLARE_STATE_URL" in
-            https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev) ;;
-            *) echo "Refusing to run: state bridge URL is not the isolated staging Worker"; exit 1 ;;
-          esac
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          host = urlparse(os.environ["CLOUDFLARE_STATE_URL"]).hostname
+          print(f"State bridge host: {host}")
+          if host != "nobitex-virtual-trader-staging.maryam-bahram95.workers.dev":
+              raise SystemExit("Refusing to run: state bridge is not the isolated staging Worker")
+          PY
       - name: Run one staging paper-analysis cycle
         run: python -m runtime.github_actions_runner
