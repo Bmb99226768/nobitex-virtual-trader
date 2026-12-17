@@ -23,8 +23,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
       CLOUDFLARE_STATE_URL: https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev
-      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_STATE_TOKEN }}
       BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
       BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
       SCAN_BATCH_SIZE: ${{ inputs.batch_size || '162' }}
@@ -46,5 +47,20 @@ jobs:
           if host != "nobitex-virtual-trader-staging.maryam-bahram95.workers.dev":
               raise SystemExit("Refusing to run: state bridge is not the isolated staging Worker")
           PY
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Generate and install a staging-only state token
+        id: state-token
+        shell: bash
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          token="$(openssl rand -hex 32)"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+          printf '%s' "$token" | npx --yes wrangler@4 secret put INTERNAL_API_TOKEN --config wrangler.staging.jsonc
       - name: Run one staging paper-analysis cycle
+        env:
+          CLOUDFLARE_STATE_TOKEN: ${{ steps.state-token.outputs.token }}
         run: python -m runtime.github_actions_runner
