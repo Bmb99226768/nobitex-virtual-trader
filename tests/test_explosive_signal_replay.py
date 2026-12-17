@@ -23,7 +23,7 @@ class ExplosiveSignalReplayTests(unittest.TestCase):
             "TESTIRT": {"timeframes": {"5m": {"candles": flat_rows()}}}
         })
         self.assertGreater(report["evaluations"], 0)
-        self.assertEqual(report["stage_counts"].get("quiet"), report["evaluations"])
+        self.assertEqual(report["stage_counts"].get("watch"), report["evaluations"])
         self.assertFalse(report["historical_order_book_available"])
         self.assertFalse(report["profitability_backtest"])
         self.assertEqual(report["real_orders_submitted"], 0)
