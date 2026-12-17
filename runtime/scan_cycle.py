@@ -176,6 +176,14 @@ def run_scan_cycle(
                 "message": str(exc)[:240],
             })
 
+        completed_count = len(results) + len(failures)
+        if completed_count % 10 == 0 or completed_count == len(selected):
+            print(
+                f"SCAN_PROGRESS {completed_count}/{len(selected)} "
+                f"successful={len(results)} failed={len(failures)} last={symbol}",
+                flush=True,
+            )
+
     return {
         "timestamp": timestamp,
         "eligible_market_count": len(markets),
