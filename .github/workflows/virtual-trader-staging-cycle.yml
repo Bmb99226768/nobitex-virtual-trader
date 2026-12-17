@@ -1,0 +1,44 @@
+name: Nobitex Staging Virtual Trader Cycle
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch_size:
+        description: "Eligible IRT markets to analyze"
+        required: true
+        default: "162"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-staging-virtual-trader-cycle
+  cancel-in-progress: false
+
+jobs:
+  paper-analysis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_STATE_URL: ${{ secrets.CLOUDFLARE_STATE_URL }}
+      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_STATE_TOKEN }}
+      BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
+      BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
+      SCAN_BATCH_SIZE: ${{ inputs.batch_size || '162' }}
+      NOBITEX_REQUEST_DELAY_SECONDS: "0.75"
+    steps:
+      - name: Checkout isolated staging strategy
+        uses: actions/checkout@v4
+        with:
+          ref: staging/independent-explosive-paper-entry
+      - name: Refuse non-staging state bridge
+        run: |
+          test -n "$CLOUDFLARE_STATE_URL"
+          test -n "$CLOUDFLARE_STATE_TOKEN"
+          case "$CLOUDFLARE_STATE_URL" in
+            https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev) ;;
+            *) echo "Refusing to run: state bridge URL is not the isolated staging Worker"; exit 1 ;;
+          esac
+      - name: Run one staging paper-analysis cycle
+        run: python -m runtime.github_actions_runner
