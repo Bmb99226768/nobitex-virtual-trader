@@ -59,6 +59,11 @@ jobs:
           echo "::add-mask::$token"
           echo "token=$token" >> "$GITHUB_OUTPUT"
           printf '%s' "$token" | npx --yes wrangler@4 secret put INTERNAL_API_TOKEN --config wrangler.staging.jsonc
+          sleep 8
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $token" \
+            "$CLOUDFLARE_STATE_URL/internal/state" >/dev/null
+          echo "Staging state bridge authentication verified."
       - name: Run one staging paper-analysis cycle
         env:
           CLOUDFLARE_STATE_TOKEN: ${{ steps.state-token.outputs.token }}
