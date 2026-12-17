@@ -106,6 +106,7 @@ def supervise_explosive_position(
     broker, symbol, *, current_price, order_book, fee_rate, timestamp,
     return_5m_percent, orderbook_imbalance, below_micro_support=False,
     protective_atr=None, protective_atr_multiple=1.5,
+    minimum_locked_profit_percent=2.0, exit_slippage_rate=0.001,
 ):
     """Apply explosive-wave exit decisions to an existing paper position.
 
@@ -131,19 +132,44 @@ def supervise_explosive_position(
         return {"status": action, "decision": decision, "exit_order": None}
 
     if action == "protect_profit":
+        # Lock a minimum net gain after fees/slippage once the short-wave
+        # threshold is reached. The stop may only move upward.
+        fee = Decimal(str(fee_rate))
+        slip = Decimal(str(exit_slippage_rate))
+        target = Decimal(str(minimum_locked_profit_percent)) / Decimal("100")
+        net_lock_stop = (
+            position.average_entry_price * (Decimal("1") + target)
+            / ((Decimal("1") - fee) * (Decimal("1") - slip))
+        )
+        candidate = net_lock_stop
         if protective_atr is not None:
             atr = Decimal(str(protective_atr))
             multiple = Decimal(str(protective_atr_multiple))
             if atr > 0 and multiple > 0:
-                candidate = Decimal(str(position.high_watermark or current_price)) - atr * multiple
-                if candidate > 0 and Decimal(str(current_price)) > candidate:
-                    previous = position.stop_price or Decimal("0")
-                    position.stop_price = max(previous, candidate)
+                atr_candidate = Decimal(str(position.high_watermark or current_price)) - atr * multiple
+                if atr_candidate > candidate:
+                    candidate = atr_candidate
+        previous = position.stop_price or Decimal("0")
+        candidate = max(previous, candidate)
+        if Decimal(str(current_price)) > candidate:
+            position.stop_price = candidate
+            return {
+                "status": "profit_protected",
+                "decision": decision,
+                "stop_price": str(position.stop_price),
+                "exit_order": None,
+            }
+        # The protected stop has already been crossed: execute against bids
+        # now rather than waiting for another scan cycle.
+        order = broker.submit_market_sell(
+            symbol, order_book, quantity=position.quantity,
+            fee_rate=fee_rate, timestamp=timestamp,
+        )
         return {
-            "status": "profit_protected",
+            "status": "exit_filled" if order.get("status") == "filled" else "exit_partially_filled",
             "decision": decision,
-            "stop_price": str(position.stop_price) if position.stop_price is not None else None,
-            "exit_order": None,
+            "stop_price": str(candidate),
+            "exit_order": order,
         }
 
     if action == "partial_exit":
