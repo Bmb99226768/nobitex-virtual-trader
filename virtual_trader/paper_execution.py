@@ -24,7 +24,7 @@ class PaperExecutionConfig:
     exit_slippage_rate: float = 0.001
     max_spread_percent: float = 2.0
     explosive_max_spread_percent: float = 1.2
-    explosive_minimum_locked_profit_percent: float = 2.0
+    explosive_minimum_locked_profit_percent: float = 2.5
     position_allocation_fraction: float = 1 / 3
     stop_atr_multiple: float = 2.0
     support_buffer_atr: float = 0.25
