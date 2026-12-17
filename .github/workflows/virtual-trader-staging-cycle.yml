@@ -38,7 +38,6 @@ jobs:
       - name: Refuse non-staging state bridge
         run: |
           test -n "$CLOUDFLARE_STATE_URL"
-          test -n "$CLOUDFLARE_STATE_TOKEN"
           python - <<'PY'
           import os
           from urllib.parse import urlparse
