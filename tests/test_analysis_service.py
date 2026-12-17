@@ -56,7 +56,7 @@ class AnalysisServiceTests(unittest.TestCase):
         self.assertIn("24h",result["long_wave"]["windows"])
         self.assertFalse(result["order_authorized"])
 
-    def test_quiet_explosive_state_survives_missing_daily_change(self):
+    def test_watch_explosive_state_survives_missing_daily_change(self):
         flat = make_candles(250, 300, growth=0.0)
         for row in flat:
             row.update({
@@ -71,8 +71,8 @@ class AnalysisServiceTests(unittest.TestCase):
             symbol="TESTIRT",
             day_change_percent=None,
         )
-        self.assertEqual(result["explosive_momentum"]["stage"], "quiet")
-        self.assertEqual(result["explosive_opportunity"]["stage"], "quiet")
+        self.assertEqual(result["explosive_momentum"]["stage"], "watch")
+        self.assertEqual(result["explosive_opportunity"]["stage"], "watch")
         self.assertFalse(result["explosive_opportunity"]["entry_authorized"])
 
     def test_incomplete_15m_data_is_not_silently_filled(self):
