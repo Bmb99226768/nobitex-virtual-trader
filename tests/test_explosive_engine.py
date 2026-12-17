@@ -42,6 +42,14 @@ class ExplosiveEntryTests(unittest.TestCase):
         self.assertTrue(result["volume_demand_confirmed"])
         self.assertFalse(result["entry_authorized"])
 
+    def test_records_two_to_three_percent_short_burst_without_making_it_mandatory(self):
+        rows = candles()
+        rows[-1]["close"] = rows[-1]["open"] * 1.025
+        rows[-1]["high"] = rows[-1]["close"] * 1.002
+        result = assess_explosive_entry(rows, book())
+        self.assertTrue(result["strong_short_impulse"])
+        self.assertEqual(result["stage"], "explosive_candidate")
+
     def test_does_not_chase_already_parabolic_two_hour_move(self):
         rows = candles(80)
         # Manufacture an already-extended 2h run, while retaining fresh impulse.
