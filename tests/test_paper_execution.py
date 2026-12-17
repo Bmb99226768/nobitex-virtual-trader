@@ -92,7 +92,7 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertEqual(report["paper_orders_executed"], 0)
         self.assertEqual(len(broker.positions), 0)
 
-    def test_explosive_candidate_cannot_bypass_ordinary_buy_confirmation(self):
+    def test_explosive_candidate_enters_independently_of_ordinary_engine(self):
         broker = PaperBroker()
         row = market_row("watch")
         row["explosive_opportunity"] = {
@@ -103,10 +103,28 @@ class PaperExecutionTests(unittest.TestCase):
         report = execute_paper_cycle(
             broker, {"results": [row]}, timestamp=10,
         )
+        self.assertEqual(report["paper_orders_executed"], 1)
+        self.assertEqual(len(broker.positions), 1)
+        self.assertEqual(broker.positions["AAAIRT"].strategy, "explosive")
+        self.assertEqual(report["actions"][0]["entry_engine"], "explosive")
+        self.assertEqual(report["risk_budget_per_trade_toman"], "100000.0")
+
+    def test_explosive_engine_keeps_its_tighter_spread_limit(self):
+        broker = PaperBroker()
+        row = market_row("watch")
+        row["explosive_opportunity"] = {
+            "stage": "explosive_entry_candidate",
+            "score": 5,
+            "entry_authorized": False,
+        }
+        row["order_book"]["spread_percent"] = 1.5
+        report = execute_paper_cycle(
+            broker, {"results": [row]}, timestamp=10,
+        )
         self.assertEqual(report["paper_orders_executed"], 0)
         self.assertEqual(len(broker.positions), 0)
-        self.assertEqual(report["actions"][0]["action"], "entry_blocked")
-        self.assertEqual(report["actions"][0]["ordinary_stage"], "watch")
+        self.assertEqual(report["errors"][0]["stage"], "entry")
+        self.assertIn("اسپرد", report["errors"][0]["reason"])
 
     def test_never_exceeds_three_open_positions(self):
         broker = PaperBroker(max_positions=3)
