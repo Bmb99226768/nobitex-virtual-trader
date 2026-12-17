@@ -105,7 +105,7 @@ class PositionManagerTests(unittest.TestCase):
             self.broker, "BTCIRT", current_price=114.5, order_book=deep_book,
             fee_rate=0.0025, timestamp=9, return_5m_percent=0.2,
             orderbook_imbalance=1.3, protective_atr=0.5,
-            minimum_locked_profit_percent=2.0, exit_slippage_rate=0.001,
+            minimum_locked_profit_percent=2.5, exit_slippage_rate=0.001,
         )
         self.assertEqual(result["status"], "profit_protected")
         stop = Decimal(result["stop_price"])
@@ -114,7 +114,7 @@ class PositionManagerTests(unittest.TestCase):
             stop * Decimal("0.999") * Decimal("0.9975")
             / position.average_entry_price - 1
         ) * 100
-        self.assertGreaterEqual(net_after_costs, Decimal("2.0"))
+        self.assertGreaterEqual(net_after_costs, Decimal("2.5"))
 
     def test_explosive_engine_executes_full_exit_after_peak_giveback(self):
         position = self.broker.positions["BTCIRT"]
