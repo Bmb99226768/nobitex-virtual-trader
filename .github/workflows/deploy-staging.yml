@@ -21,7 +21,7 @@ jobs:
       - name: Checkout isolated realtime branch
         uses: actions/checkout@v4
         with:
-          ref: fix/realtime-market-stream-runtime
+          ref: staging/independent-explosive-paper-entry
 
       - name: Set up Python
         uses: actions/setup-python@v5
