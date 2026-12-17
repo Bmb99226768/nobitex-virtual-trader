@@ -94,6 +94,28 @@ class PositionManagerTests(unittest.TestCase):
         restored = PaperBroker.restore(self.broker.snapshot())
         self.assertTrue(restored.positions["BTCIRT"].explosive_partial_taken)
 
+    def test_explosive_profit_protection_locks_fee_aware_net_gain(self):
+        position = self.broker.positions["BTCIRT"]
+        position.high_watermark = Decimal("114.5")
+        deep_book = {
+            "bids": [[114, 100], [113, 100]],
+            "asks": [[115, 100], [116, 100]],
+        }
+        result = supervise_explosive_position(
+            self.broker, "BTCIRT", current_price=114.5, order_book=deep_book,
+            fee_rate=0.0025, timestamp=9, return_5m_percent=0.2,
+            orderbook_imbalance=1.3, protective_atr=0.5,
+            minimum_locked_profit_percent=2.0, exit_slippage_rate=0.001,
+        )
+        self.assertEqual(result["status"], "profit_protected")
+        stop = Decimal(result["stop_price"])
+        self.assertGreater(stop, position.average_entry_price)
+        net_after_costs = (
+            stop * Decimal("0.999") * Decimal("0.9975")
+            / position.average_entry_price - 1
+        ) * 100
+        self.assertGreaterEqual(net_after_costs, Decimal("2.0"))
+
     def test_explosive_engine_executes_full_exit_after_peak_giveback(self):
         position = self.broker.positions["BTCIRT"]
         position.high_watermark = Decimal("155")
@@ -136,25 +158,6 @@ class PositionManagerTests(unittest.TestCase):
         self.assertEqual(second["status"], "exit_submitted")
         self.assertNotIn("BTCIRT", self.broker.positions)
 
-
-    def test_first_explosive_profit_partial_locks_net_profit_on_remainder(self):
-        position = self.broker.positions["BTCIRT"]
-        entry = float(position.average_entry_price)
-        target = entry * 1.055
-        position.high_watermark = Decimal(str(target))
-        result = supervise_explosive_position(
-            self.broker, "BTCIRT", current_price=target, order_book=book(),
-            fee_rate=0.001, exit_slippage_rate=0.001, timestamp=9,
-            return_5m_percent=0.5, orderbook_imbalance=1.4,
-        )
-        self.assertEqual(result["decision"]["action"], "partial_exit")
-        self.assertEqual(result["decision"]["fraction"], 0.5)
-        self.assertIn("BTCIRT", self.broker.positions)
-        self.assertIsNotNone(result["profit_lock_stop"])
-        self.assertGreater(
-            self.broker.positions["BTCIRT"].stop_price,
-            self.broker.positions["BTCIRT"].average_entry_price,
-        )
 
 if __name__ == "__main__":
     unittest.main()
