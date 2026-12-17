@@ -39,7 +39,7 @@ async def _dispatch_paper_cycle(env, trigger: str) -> None:
 
     url = (
         "https://api.github.com/repos/Bmb99226768/nobitex-virtual-trader/"
-        "actions/workflows/virtual-trader-cycle.yml/dispatches"
+        "actions/workflows/virtual-trader-staging-cycle.yml/dispatches"
     )
     payload = {"ref": "main", "inputs": {"batch_size": "162"}}
     response = await fetch(
