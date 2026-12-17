@@ -24,6 +24,7 @@ class PaperExecutionConfig:
     exit_slippage_rate: float = 0.001
     max_spread_percent: float = 2.0
     explosive_max_spread_percent: float = 1.2
+    explosive_minimum_locked_profit_percent: float = 2.0
     position_allocation_fraction: float = 1 / 3
     stop_atr_multiple: float = 2.0
     support_buffer_atr: float = 0.25
@@ -42,6 +43,8 @@ class PaperExecutionConfig:
             raise ValueError("position_allocation_fraction must be in (0, 1]")
         if not 0 < self.explosive_max_spread_percent <= self.max_spread_percent:
             raise ValueError("explosive_max_spread_percent must be positive and no wider than max_spread_percent")
+        if not 0 < self.explosive_minimum_locked_profit_percent <= 5:
+            raise ValueError("explosive_minimum_locked_profit_percent must be in (0, 5]")
 
 
 def _levels(book, side):
@@ -163,6 +166,8 @@ def execute_paper_cycle(
                     orderbook_imbalance=imbalance,
                     below_micro_support=float(row["price_toman"]) < float(swing),
                     protective_atr=atr,
+                    minimum_locked_profit_percent=cfg.explosive_minimum_locked_profit_percent,
+                    exit_slippage_rate=cfg.exit_slippage_rate,
                 )
                 if explosive_result.get("exit_order") is not None:
                     action_record.update({
