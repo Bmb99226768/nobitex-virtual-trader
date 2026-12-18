@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 30
     env:
       CLOUDFLARE_STATE_URL: https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev
-      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_STATE_TOKEN }}
+      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_AZMAYESHI_STATE_TOKEN }}
       BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
       BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
       SCAN_BATCH_SIZE: "162"
