@@ -186,20 +186,19 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result["risk_percent_per_trade"], 2.0)
         self.assertEqual(len(saved_payloads), 1)
 
-    def test_failed_bale_alert_restores_previous_wave_state_for_retry(self):
+    def test_wave_alerts_are_not_sent_to_bale_but_state_is_persisted(self):
         calls = []
         broker = PaperBroker()
-        previous = {"active": False, "last_alert_time": 0}
         state = {"ok": True, "version": 2, "broker_snapshot": broker.snapshot(),
-                 "wave_states": {"AAAIRT": previous}, "last_scanned_symbol": None}
+                 "wave_states": {}, "last_scanned_symbol": None}
+        saved_payloads = []
 
         def request_json(url, *, method="GET", token, payload=None, timeout=20):
-            calls.append((method, payload))
             if url.endswith("/internal/control"):
                 return {"ok": True, "paused": False}
             if method == "GET":
                 return state
-            self.assertEqual(payload["wave_states"]["AAAIRT"], previous)
+            saved_payloads.append(payload)
             return {"ok": True, "saved": True, "version": 3}
 
         def wave_classifier(symbol, analysis, previous_state=None, *, now):
@@ -210,11 +209,12 @@ class RunnerTests(unittest.TestCase):
             bridge_url="https://worker.example", bridge_token="secret",
             batch_size=1, request_delay_seconds=0, now=123,
             market_client=FakeMarketClient(), request_json=request_json,
-            bale_sender=lambda *args, **kwargs: {"sent": False},
+            bale_sender=lambda *args, **kwargs: calls.append(args[0]) or {"sent": True},
             analysis_fn=fake_analysis, wave_classifier=wave_classifier,
         )
-        self.assertEqual(result["alerts_failed"], 1)
-        self.assertEqual(calls[-1][1]["wave_states"]["AAAIRT"], previous)
+        self.assertEqual(result["alerts_generated"], 1)
+        self.assertEqual(calls, [])
+        self.assertTrue(saved_payloads[0]["wave_states"]["AAAIRT"]["active"])
 
     def test_paused_runner_exits_before_state_read_scan_or_bale(self):
         calls = []
