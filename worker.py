@@ -148,7 +148,7 @@ class Default(WorkerEntrypoint):
         path = request_path(request.url)
 
         if path in {"/internal/control", "/internal/control/"}:
-            token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
+            token = str(getattr(self.env, "INTERNAL_API_TOKEN_AZMAYESHI", "") or "")
             supplied = str(request.headers.get("Authorization", "") or "")
             expected = f"Bearer {token}" if token else ""
             if not token or not hmac.compare_digest(supplied, expected):
@@ -208,7 +208,7 @@ class Default(WorkerEntrypoint):
         if path in {"/internal/dispatch-test", "/internal/dispatch-test/"}:
             if request.method != "POST":
                 return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
-            token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
+            token = str(getattr(self.env, "INTERNAL_API_TOKEN_AZMAYESHI", "") or "")
             supplied = str(request.headers.get("Authorization", "") or "")
             expected = f"Bearer {token}" if token else ""
             if not token or not hmac.compare_digest(supplied, expected):
@@ -237,7 +237,7 @@ class Default(WorkerEntrypoint):
         if path in {"/internal/cron-status", "/internal/cron-status/"}:
             if request.method != "GET":
                 return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
-            token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
+            token = str(getattr(self.env, "INTERNAL_API_TOKEN_AZMAYESHI", "") or "")
             supplied = str(request.headers.get("Authorization", "") or "")
             expected = f"Bearer {token}" if token else ""
             if not token or not hmac.compare_digest(supplied, expected):
@@ -279,7 +279,7 @@ class Default(WorkerEntrypoint):
                 return _json_response({"ok": False, "error": "cron_status_read_failed"}, 500)
 
         if path in {"/internal/history", "/internal/history/"}:
-            token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
+            token = str(getattr(self.env, "INTERNAL_API_TOKEN_AZMAYESHI", "") or "")
             supplied = str(request.headers.get("Authorization", "") or "")
             expected = f"Bearer {token}" if token else ""
             if not token or not hmac.compare_digest(supplied, expected):
@@ -322,7 +322,7 @@ class Default(WorkerEntrypoint):
                 return _json_response({"ok": False, "error": "history_archive_error"}, 500)
 
         if path in {"/internal/state", "/internal/state/"}:
-            token = str(getattr(self.env, "INTERNAL_API_TOKEN", "") or "")
+            token = str(getattr(self.env, "INTERNAL_API_TOKEN_AZMAYESHI", "") or "")
             supplied = str(request.headers.get("Authorization", "") or "")
             expected = f"Bearer {token}" if token else ""
             if not token or not hmac.compare_digest(supplied, expected):
