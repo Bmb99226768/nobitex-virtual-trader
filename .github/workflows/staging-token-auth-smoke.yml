@@ -1,0 +1,53 @@
+name: Staging Token Authentication Smoke Test
+
+on:
+  push:
+    branches:
+      - "staging/independent-explosive-paper-entry"
+    paths:
+      - ".github/workflows/staging-token-auth-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-staging-token:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_STATE_URL: https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev
+      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_STATE_TOKEN }}
+    steps:
+      - name: Verify secret is present without displaying it
+        run: |
+          test -n "$CLOUDFLARE_STATE_TOKEN"
+          echo "GitHub staging token is present."
+
+      - name: Send read-only authentication request
+        run: |
+          set -euo pipefail
+          response_file="$(mktemp)"
+          status="$(curl --silent --show-error \
+            --output "$response_file" \
+            --write-out "%{http_code}" \
+            --max-time 20 \
+            --header "Authorization: Bearer $CLOUDFLARE_STATE_TOKEN" \
+            --header "Accept: application/json" \
+            "$CLOUDFLARE_STATE_URL/internal/control")"
+          echo "HTTP status: $status"
+          if [ "$status" != "200" ]; then
+            echo "Authentication smoke test failed. Response:"
+            cat "$response_file"
+            exit 1
+          fi
+          python - "$response_file" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              data = json.load(f)
+          if data.get("ok") is not True or not isinstance(data.get("paused"), bool):
+              raise SystemExit("Unexpected response shape; authentication not confirmed.")
+          print("Authentication successful.")
+          print("Worker response: ok=true; paused=" + str(data["paused"]).lower())
+          print("Read-only check completed; no scan, order, or state change was requested.")
+          PY
