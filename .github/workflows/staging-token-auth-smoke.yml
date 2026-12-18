@@ -1,4 +1,5 @@
 name: Staging Token Authentication Smoke Test
+# Post-deploy standalone authentication verification
 # Re-run read-only auth validation after Production token was converted to a Secret.
 
 on:
