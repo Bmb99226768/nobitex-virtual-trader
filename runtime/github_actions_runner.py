@@ -205,6 +205,8 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         raise RunnerError("Cloudflare did not confirm durable state save")
 
     # Notify simulated fills only after their portfolio state is durable.
+    sent = 0
+    failed = 0
     for event in _paper_trade_messages(execution["actions"]):
         message = event.get("message") or ""
         if not message:
