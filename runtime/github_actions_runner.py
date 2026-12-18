@@ -181,18 +181,6 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
     open_positions = tuple(broker.positions.keys())
     client = market_client or NobitexPublicMarketData()
 
-    # Progress notifications let the user see the cycle start before market
-    # discovery begins. Delivery failure must never stop paper analysis.
-    start_notice = (
-        "🔄 شروع چرخه معامله‌گر مجازی نوبیتکس\n"
-        f"سرمایه مجازی اولیه: {broker.initial_cash:,.0f} تومان\n"
-        f"موقعیت‌های باز: {len(open_positions)} از {broker.max_positions}\n"
-        "در حال دریافت فهرست بازارهای تومانی و جست‌وجوی فرصت‌ها هستم..."
-    )
-    start_notice_result = bale_sender(
-        start_notice, token=bale_token, chat_id=bale_chat_id
-    )
-
     scan_started_at = time.monotonic()
     scan = run_scan_cycle(
         client,
@@ -210,32 +198,6 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         broker, scan, timestamp=timestamp,
         config=paper_config or PaperExecutionConfig(),
     )
-    # Deliver alerts before committing their cooldown state. If delivery fails,
-    # restore that symbol's previous state so the next cycle can retry it.
-    sent = 0
-    failed = 0
-    retry_symbols = set()
-    # Wave alerts are sent before commit so failed delivery can roll back
-    # their cooldown state. Trade-fill notifications wait until the broker
-    # snapshot is durably committed, preventing phantom buy/sell messages.
-    for event in scan["alerts"]:
-        message = event.get("message") or ""
-        if not message:
-            continue
-        result = bale_sender(message, token=bale_token, chat_id=bale_chat_id)
-        if result.get("sent"):
-            sent += 1
-        else:
-            failed += 1
-            retry_symbols.add(str(event.get("symbol", "")).upper())
-
-    for symbol in retry_symbols:
-        previous = (state.get("wave_states") or {}).get(symbol)
-        if previous is None:
-            scan["wave_states"].pop(symbol, None)
-        else:
-            scan["wave_states"][symbol] = previous
-
     payload = build_state_payload(state, scan, timestamp, broker.snapshot())
     saved = request_json(f"{base}/internal/state", method="POST",
                          token=secret, payload=payload)
@@ -252,33 +214,6 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
             sent += 1
         else:
             failed += 1
-
-    # Send a compact cycle summary after durable state is committed.
-    open_lines = []
-    for symbol, position in broker.positions.items():
-        open_lines.append(
-            f"{symbol}: {position.quantity} واحد، میانگین خرید "
-            f"{position.average_entry_price} تومان، حد ضرر {position.stop_price} تومان"
-        )
-    completed_notice = (
-        "✅ چرخه اسکن و معامله مجازی تمام شد\n"
-        f"بازارهای واجد شرایط: {scan['eligible_market_count']}\n"
-        f"بازارهای بررسی‌شده: {scan['scanned_market_count']}\n"
-        f"خطای دریافت/تحلیل بازار: {scan['failed_market_count']}\n"
-        + ("بازارهای ناموفق:\n" + "\n".join(
-            f"- {item.get('symbol', '?')}: {item.get('error_type', 'Error')} — {item.get('message', '')[:120]}"
-            for item in scan.get("failures", [])[:8]
-        ) + "\n" if scan.get("failures") else "")
-        + f"زمان اسکن: {scan_elapsed_seconds} ثانیه\n"
-        + f"هشدارهای شناسایی‌شده: {len(scan['alerts'])}\n"
-        f"سفارش‌های مجازی اجراشده: {execution['paper_orders_executed']}\n"
-        f"موقعیت‌های باز: {len(broker.positions)} از {broker.max_positions}\n"
-        + ("موقعیت‌ها:\n" + "\n".join(open_lines) if open_lines else "موقعیت بازی وجود ندارد.")
-        + "\nهیچ سفارش واقعی به نوبیتکس ارسال نشده است."
-    )
-    completion_notice_result = bale_sender(
-        completed_notice, token=bale_token, chat_id=bale_chat_id
-    )
 
     ordinary_stages = {}
     explosive_stages = {}
@@ -342,8 +277,6 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "explosive_stages": explosive_stages,
         "state_version": saved.get("version"),
         "alerts_generated": len(scan["alerts"]),
-        "scan_start_notice_sent": bool(start_notice_result.get("sent")),
-        "scan_completion_notice_sent": bool(completion_notice_result.get("sent")),
         "alerts_sent": sent,
         "alerts_failed": failed,
         "paper_orders_executed": execution["paper_orders_executed"],
