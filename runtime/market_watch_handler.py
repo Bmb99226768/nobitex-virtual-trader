@@ -64,26 +64,6 @@ async def _stream_event_already_processed(database, stream_event_id):
     return row is not None
 
 
-def _watch_message(event, analysis, ordinary, explosive):
-    symbol = event["symbol"]
-    returns = event.get("returnsPercent") or {}
-    reasons = (explosive or {}).get("reasons") or (ordinary or {}).get("reasons") or []
-    return (
-        f"🟠 هشدار زودهنگام بازار — {symbol}\n"
-        f"مرحله: {event.get('stage')}\n"
-        f"قیمت لحظه‌ای هنگام هشدار: {event.get('lastPriceToman')} تومان\n"
-        f"بازده معاملات زنده: ۱ دقیقه {returns.get('1m')}٪ | "
-        f"۳ دقیقه {returns.get('3m')}٪ | ۵ دقیقه {returns.get('5m')}٪\n"
-        f"حجم نسبی یک‌دقیقه‌ای: {event.get('relativeVolume1m')}\n"
-        f"سهم ارزش معاملات خرید: {event.get('buyShare1m')}\n"
-        f"وضعیت تحلیل: {(analysis or {}).get('status')} | "
-        f"فرصت عادی: {(ordinary or {}).get('stage')} | "
-        f"فرصت انفجاری: {(explosive or {}).get('stage')}\n"
-        + ("دلایل تحلیل: " + "؛ ".join(str(item) for item in reasons[:3]) + "\n" if reasons else "")
-        + "این پیام فقط هشدار زیرنظر است؛ خرید مجازی فقط پس از تأیید کامل موتور اصلی انجام می‌شود."
-    )[:3900]
-
-
 def _fill_messages(actions):
     messages = []
     for item in actions or []:
@@ -225,11 +205,9 @@ async def process_market_watch_event(
 
     bot_token = str(getattr(env, "BALE_BOT_TOKEN", "") or "")
     chat_id = str(getattr(env, "BALE_CHAT_ID", "") or "")
-    messages = [_watch_message(payload, analysis, ordinary, row["explosive_opportunity"])]
-    wave_alert = wave_result.get("alert") or {}
-    if wave_alert.get("message"):
-        messages.append(wave_alert["message"])
-    messages.extend(_fill_messages(execution["actions"]))
+    # Realtime WATCH and wave-state changes are internal diagnostics only.
+    # Bale is reserved for confirmed simulated buy/sell fills.
+    messages = _fill_messages(execution["actions"])
     sent, failed = 0, 0
     for message in messages:
         result = await bale_sender(message, bot_token=bot_token, chat_id=chat_id)
