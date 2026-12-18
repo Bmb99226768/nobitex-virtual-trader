@@ -82,7 +82,10 @@ class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
             saved_payloads.append(payload)
             return {"saved": True, "version": 5}
 
+        bale_messages = []
+
         async def bale_sender(message, **kwargs):
+            bale_messages.append(message)
             return {"sent": True, "skipped": False}
 
         result = await process_market_watch_event(
@@ -111,6 +114,8 @@ class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["entry_authorized"])
         self.assertEqual(result["paper_orders_executed"], 0)
         self.assertEqual(result["state_version"], 5)
+        self.assertEqual(result["bale_messages_sent"], 0)
+        self.assertEqual(bale_messages, [])
         self.assertEqual(len(saved_payloads), 1)
         self.assertEqual(saved_payloads[0]["expected_version"], 4)
         self.assertEqual(saved_payloads[0]["last_scanned_symbol"], "ZZZIRT")
