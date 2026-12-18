@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_STATE_TOKEN" || {
-            echo "Missing repository Actions secret: CLOUDFLARE_STAGING_STATE_TOKEN"
+            echo "Missing repository Actions secret: CLOUDFLARE_AZMAYESHI_STATE_TOKEN"
             exit 1
           }
           test "$CLOUDFLARE_STATE_URL" = "https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev"
