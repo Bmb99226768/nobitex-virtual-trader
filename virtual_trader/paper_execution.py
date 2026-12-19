@@ -6,7 +6,7 @@ current public order-book depth. No real exchange order API is imported here.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from virtual_trader.paper_broker import INITIAL_CAPITAL_TOMAN, PaperBroker
 from virtual_trader.position_manager import (
