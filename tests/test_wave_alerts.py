@@ -108,7 +108,8 @@ class WaveAlertTests(unittest.TestCase):
         self.assertEqual(correction["state"]["start_price"], 100.0)
         invalid = classify_wave_alert("PONSIRT", analysis(h1=-2, price=96),
                                       correction["state"], now=3000)
-        self.assertEqual(invalid["alert"]["type"], "wave_invalidated")
+        self.assertIsNone(invalid["alert"])
+        self.assertFalse(invalid["state"]["active"])
 
     def test_strengthening_has_cooldown_and_separate_entry_event(self):
         fast = {"early_impulse": True, "windows": {"15m": 2.2}, "corroboration": ["حجم"]}
@@ -118,6 +119,12 @@ class WaveAlertTests(unittest.TestCase):
             first["state"], now=14000,
         )
         self.assertEqual(stronger["alert"]["type"], "wave_strengthening")
+        weaker = classify_wave_alert(
+            "PONSIRT", analysis(h1=-1.0, price=99.0),
+            stronger["state"], now=28000,
+        )
+        self.assertIsNone(weaker["alert"])
+        self.assertEqual(weaker["state"]["last_stage"], "weakening")
         entry = classify_wave_alert(
             "PONSIRT", analysis(h1=3.0, h2=3.6, h3=4.6, d1=3.0, d2=4.0,
                                 stage="buy_confirmed"),
