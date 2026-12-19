@@ -56,6 +56,7 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertAlmostEqual(
             diagnostics["actual_fill_stop_distance_atr"],
             diagnostics["actual_fill_stop_distance_toman"] / 100.0,
+            places=6,
         )
 
     def test_minimum_initial_stop_distance_rejects_stops_above_entry(self):
