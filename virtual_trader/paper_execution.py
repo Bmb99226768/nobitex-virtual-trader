@@ -27,6 +27,7 @@ class PaperExecutionConfig:
     explosive_minimum_locked_profit_percent: float = 2.0
     position_allocation_fraction: float = 1 / 3
     stop_atr_multiple: float = 2.0
+    minimum_initial_stop_distance_percent: float = 3.5
     support_buffer_atr: float = 0.25
     trailing_activation_atr: float = 2.0
     trailing_atr_multiple: float = 2.0
@@ -41,6 +42,8 @@ class PaperExecutionConfig:
                 raise ValueError(f"{name} must be in [0, 0.1)")
         if not 0 < self.position_allocation_fraction <= 1:
             raise ValueError("position_allocation_fraction must be in (0, 1]")
+        if not 0 < self.minimum_initial_stop_distance_percent < 50:
+            raise ValueError("minimum_initial_stop_distance_percent must be in (0, 50)")
         if not 0 < self.explosive_max_spread_percent <= self.max_spread_percent:
             raise ValueError("explosive_max_spread_percent must be positive and no wider than max_spread_percent")
         if not 0 < self.explosive_minimum_locked_profit_percent <= 5:
@@ -79,6 +82,13 @@ def _support_and_swing(analysis):
             continue
     swing = pivot if pivot is not None else min(lows[-5:])
     return support, swing
+
+
+def _enforce_minimum_initial_stop_distance(entry_price, stop_price, minimum_percent):
+    """Prevent an initial stop from being tighter than the agreed volatility floor."""
+    entry, stop, minimum = map(float, (entry_price, stop_price, minimum_percent))
+    floor_stop = entry * (1.0 - minimum / 100.0)
+    return min(stop, floor_stop)
 
 
 def _frame_values(analysis):
@@ -226,6 +236,9 @@ def execute_paper_cycle(
                 atr_multiple=cfg.stop_atr_multiple,
                 support_buffer_atr=cfg.support_buffer_atr,
             )
+            stop = _enforce_minimum_initial_stop_distance(
+                entry_reference, stop, cfg.minimum_initial_stop_distance_percent
+            )
             risk_budget = float(broker.initial_cash) * cfg.risk_percent / 100.0
             allocation_cap = min(
                 float(broker.initial_cash) * cfg.position_allocation_fraction,
@@ -251,11 +264,15 @@ def execute_paper_cycle(
             if position is None:
                 raise ValueError("کارگزار مجازی موقعیت ایجاد نکرد")
             # Re-anchor the initial stop to the actual simulated average fill.
+            actual_entry = float(position.average_entry_price)
             actual_stop = initial_stop(
-                entry_price=float(position.average_entry_price),
+                entry_price=actual_entry,
                 support_price=support, atr=atr,
                 atr_multiple=cfg.stop_atr_multiple,
                 support_buffer_atr=cfg.support_buffer_atr,
+            )
+            actual_stop = _enforce_minimum_initial_stop_distance(
+                actual_entry, actual_stop, cfg.minimum_initial_stop_distance_percent
             )
             position.stop_price = Decimal(str(actual_stop))
             position.initial_stop_price = Decimal(str(actual_stop))
