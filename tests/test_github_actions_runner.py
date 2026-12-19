@@ -50,6 +50,16 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("\n", message)
         self.assertNotIn("\\n", message)
 
+    def test_primary_bale_notifications_can_be_suppressed_without_network_call(self):
+        from runtime.github_actions_runner import _send_bale
+
+        with patch.dict("os.environ", {"BALE_NOTIFICATIONS_ENABLED": "false"}):
+            with patch("runtime.github_actions_runner.urlopen") as mocked_urlopen:
+                result = _send_bale("پیام آزمایشی", token="token", chat_id="chat")
+        self.assertFalse(result["sent"])
+        self.assertTrue(result["skipped"])
+        mocked_urlopen.assert_not_called()
+
     def test_bale_notifications_include_instance_label(self):
         from runtime.github_actions_runner import _format_instance_message
 
