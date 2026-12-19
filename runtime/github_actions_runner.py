@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 
 from market_data.nobitex_public import NobitexPublicMarketData
 from runtime.scan_cycle import run_scan_cycle
+from virtual_trader.bale import format_display_number
 from virtual_trader.paper_broker import PaperBroker
 from virtual_trader.paper_execution import PaperExecutionConfig, execute_paper_cycle
 
@@ -110,9 +111,9 @@ def _paper_trade_messages(actions):
         if action.startswith("buy_"):
             side = "خرید مجازی"
             order_status = action.removeprefix("buy_")
-            qty = item.get("quantity")
-            price = item.get("average_fill_price")
-            stop = item.get("stop_price")
+            qty = format_display_number(item.get("quantity"))
+            price = format_display_number(item.get("average_fill_price"))
+            stop = format_display_number(item.get("stop_price"))
             message = (
                 f"🟢 {side} انجام شد — {symbol}\n"
                 f"وضعیت سفارش: {order_status}\n"
@@ -128,13 +129,13 @@ def _paper_trade_messages(actions):
             if not filled or float(filled) <= 0:
                 continue
             status = str(order.get("status") or "نامشخص")
-            price = order.get("average_fill_price")
+            price = format_display_number(order.get("average_fill_price"))
             message = (
                 f"🔴 فروش مجازی انجام شد — {symbol}\n"
                 f"وضعیت سفارش: {status}\n"
-                f"مقدار فروخته‌شده: {filled}\n"
+                f"مقدار فروخته‌شده: {format_display_number(filled)}\n"
                 f"میانگین قیمت اجرا: {price} تومان\n"
-                f"حد ضرر ثبت‌شده: {item.get('stop_price')} تومان\n"
+                f"حد ضرر ثبت‌شده: {format_display_number(item.get('stop_price'))} تومان\n"
                 "این خروج شبیه‌سازی شده است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
             )
             messages.append({"symbol": symbol, "message": message})
