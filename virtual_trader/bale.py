@@ -5,9 +5,22 @@ Credentials are passed from Worker environment bindings; never commit them.
 from __future__ import annotations
 
 import json
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 
 BALE_API_BASE = "https://tapi.bale.ai/bot"
+
+
+def format_display_number(value):
+    """Format notification numbers to two decimals without changing stored values."""
+    try:
+        number = Decimal(str(value))
+        if not number.is_finite():
+            return str(value)
+        rounded = number.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return f"{rounded:,.2f}"
+    except (InvalidOperation, TypeError, ValueError):
+        return str(value)
 
 
 def format_event_message(event):
