@@ -81,14 +81,14 @@ def _request_json(url, *, method="GET", token, payload=None, timeout=20):
 def _format_instance_message(message, label=None):
     """Prefix every Bale notification so independent paper portfolios stay distinguishable."""
     instance = str(label or os.environ.get("TRADER_INSTANCE_LABEL") or "اصلی").strip()
-    return f"【ربات {instance}】\\n{str(message)}"
+    return f"【ربات {instance}】\n{str(message)}"
 
 
 def _send_bale(message, *, token, chat_id, timeout=15):
     if not token or not chat_id:
         return {"sent": False, "reason": "Bale secrets are not configured"}
     url = f"https://tapi.bale.ai/bot{token}/sendMessage"
-    body = json.dumps({"chat_id": chat_id, "text": str(message)[:3900]},
+    body = json.dumps({"chat_id": chat_id, "text": _format_instance_message(message)[:3900]},
                       ensure_ascii=False).encode("utf-8")
     request = Request(url, data=body,
                       headers={"Content-Type": "application/json"},
