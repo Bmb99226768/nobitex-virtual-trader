@@ -26,6 +26,7 @@ jobs:
       BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
       BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
       TRADER_INSTANCE_LABEL: "اصلی"
+      BALE_NOTIFICATIONS_ENABLED: "false"
       SCAN_BATCH_SIZE: ${{ inputs.batch_size || '162' }}
       NOBITEX_REQUEST_DELAY_SECONDS: "0.75"
     steps:
