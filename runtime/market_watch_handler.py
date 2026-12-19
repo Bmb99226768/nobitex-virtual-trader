@@ -88,16 +88,16 @@ def _fill_messages(actions):
                 if realized is not None and realized_percent is not None:
                     pnl_line = (
                         f"سود/زیان خالص این بخش: {format_display_number(realized)} تومان "
-                        f"({format_display_number(realized_percent)}٪)\\n"
+                        f"({format_display_number(realized_percent)}٪)\n"
                     )
                 else:
-                    pnl_line = "سود/زیان خالص این بخش: نامشخص؛ داده کافی برای محاسبه ثبت نشده است\\n"
+                    pnl_line = "سود/زیان خالص این بخش: نامشخص؛ داده کافی برای محاسبه ثبت نشده است\n"
                 messages.append(
-                    f"🔴 فروش مجازی — {symbol}\\n"
-                    f"مقدار فروخته‌شده: {format_display_number(order.get('filled_quantity'))}\\n"
-                    f"میانگین اجرا: {format_display_number(order.get('average_fill_price'))} تومان\\n"
+                    f"🔴 فروش مجازی — {symbol}\n"
+                    f"مقدار فروخته‌شده: {format_display_number(order.get('filled_quantity'))}\n"
+                    f"میانگین اجرا: {format_display_number(order.get('average_fill_price'))} تومان\n"
                     f"{pnl_line}"
-                    f"کارمزد فروش: {format_display_number(order.get('fees_toman', item.get('exit_fees_toman', 0)))} تومان\\n"
+                    f"کارمزد فروش: {format_display_number(order.get('fees_toman', item.get('exit_fees_toman', 0)))} تومان\n"
                     "هیچ سفارش واقعی به نوبیتکس ارسال نشده است."
                 )
     return messages
