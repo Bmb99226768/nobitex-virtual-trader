@@ -130,11 +130,22 @@ def _paper_trade_messages(actions):
                 continue
             status = str(order.get("status") or "نامشخص")
             price = format_display_number(order.get("average_fill_price"))
+            realized = item.get("realized_pnl_toman")
+            realized_percent = item.get("realized_pnl_percent")
+            if realized is not None and realized_percent is not None:
+                pnl_line = (
+                    f"سود/زیان خالص این بخش: {format_display_number(realized)} تومان "
+                    f"({format_display_number(realized_percent)}٪)\n"
+                )
+            else:
+                pnl_line = "سود/زیان خالص این بخش: نامشخص؛ داده کافی برای محاسبه ثبت نشده است\n"
             message = (
                 f"🔴 فروش مجازی انجام شد — {symbol}\n"
                 f"وضعیت سفارش: {status}\n"
                 f"مقدار فروخته‌شده: {format_display_number(filled)}\n"
                 f"میانگین قیمت اجرا: {price} تومان\n"
+                f"{pnl_line}"
+                f"کارمزد فروش: {format_display_number(order.get('fees_toman', item.get('exit_fees_toman', 0)))} تومان\n"
                 f"حد ضرر ثبت‌شده: {format_display_number(item.get('stop_price'))} تومان\n"
                 "این خروج شبیه‌سازی شده است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
             )
