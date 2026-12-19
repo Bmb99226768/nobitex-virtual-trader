@@ -23,7 +23,7 @@ The production workflow and full-universe paper-analysis runner are implemented,
 - Only Nobitex RLS/IRT spot markets.
 - Market price filter: strictly above 1,000 and below 500,000 toman.
 - Analysis timeframes: 5m, 15m, 1h and 4h.
-- Open positions are intended to be monitored every five minutes.
+- Target position-monitoring interval is five minutes; the current Worker cron is 15 minutes, so the five-minute target is not yet met.
 - No requirement to keep all virtual capital invested.
 - Risk-budget percentages remain configurable until explicitly approved.
 
