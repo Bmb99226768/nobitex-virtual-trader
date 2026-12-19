@@ -149,10 +149,9 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
     if start_price and price < start_price * 0.965:
         state = {**prior, "active": False, "last_stage": "invalidated",
                  "invalidated_at": now, "last_price": price}
-        return {"state": state, "alert": {
-            "type": "wave_invalidated",
-            "message": f"هشدار تضعیف موج — ارز: {symbol}\nقیمت به‌طور معنادار زیر مرجع شروع موج قرار گرفته؛ روند قبلی فعلاً معتبر نیست."
-        }}
+        # Keep invalidation in internal state/risk analysis, but do not notify:
+        # the user requested bullish-only trend notifications.
+        return {"state": state, "alert": None}
 
     peak = max(int(prior.get("peak_score") or last_score), score)
     elapsed = now - last_alert_time
@@ -165,10 +164,7 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
                  "peak_score": peak, "last_stage": "strengthening", "last_price": price}
     elif (score <= max(0, peak - 2) and elapsed >= update_cooldown_seconds
           and (h1 is None or h1 < 0)):
-        alert = {
-            "type": "wave_weakening",
-            "message": f"هشدار تضعیف روند — ارز: {symbol}\nشتاب کوتاه‌مدت کاهش یافته است؛ اصلاح را از شکست روند اصلی تفکیک کنید."
-        }
+        # Record weakening internally without sending a bearish notification.
         state = {**prior, "last_alert_time": now, "last_score": score,
                  "peak_score": peak, "last_stage": "weakening", "last_price": price}
     else:
