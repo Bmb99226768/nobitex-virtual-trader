@@ -79,6 +79,12 @@ def _request_json(url, *, method="GET", token, payload=None, timeout=20):
     return decoded
 
 
+def _format_instance_message(message, label=None):
+    """Prefix every Bale notification so independent paper portfolios stay distinguishable."""
+    instance = str(label or os.environ.get("TRADER_INSTANCE_LABEL") or "اصلی").strip()
+    return f"【ربات {instance}】\\n{str(message)}"
+
+
 def _send_bale(message, *, token, chat_id, timeout=15):
     if not token or not chat_id:
         return {"sent": False, "reason": "Bale secrets are not configured"}
