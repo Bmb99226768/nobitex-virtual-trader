@@ -75,6 +75,23 @@ class ScanCycleTests(unittest.TestCase):
             ["AAAIRT", "BBBIRT", "CCCIRT"],
         )
 
+
+    def test_full_universe_mode_overrides_batch_size_when_universe_is_larger(self):
+        client = FakeClient()
+        client.markets.extend(
+            SimpleNamespace(symbol=f"{s}IRT", price_toman=Decimal("12000"),
+                            day_change_percent=Decimal("1.2"))
+            for s in ("DDD", "EEE")
+        )
+        result = run_scan_cycle(
+            client, batch_size=2, scan_all_markets=True,
+            now=125, request_delay_seconds=0,
+            analysis_fn=fake_analysis, wave_classifier=fake_wave,
+        )
+        self.assertEqual(result["eligible_market_count"], 5)
+        self.assertEqual(result["selected_market_count"], 5)
+        self.assertEqual(result["scanned_market_count"], 5)
+
     def test_persists_wave_state_and_keeps_going_after_market_failure(self):
         client = FakeClient()
         original = client.get_candles
