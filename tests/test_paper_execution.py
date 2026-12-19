@@ -50,13 +50,21 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertEqual(diagnostics["support_5m"], 11800.0)
         self.assertEqual(diagnostics["atr_stop_candidate"], 11810.0)
         self.assertEqual(diagnostics["support_stop_candidate"], 11775.0)
-        self.assertEqual(diagnostics["reference_stop_selected"], 11810.0)
+        self.assertAlmostEqual(
+            diagnostics["reference_stop_distance_percent"], 3.5, places=5
+        )
         self.assertGreater(diagnostics["reference_stop_distance_toman"], 0)
-        self.assertGreater(diagnostics["actual_fill_stop_distance_percent"], 0)
+        self.assertGreaterEqual(diagnostics["actual_fill_stop_distance_percent"], 3.5)
         self.assertAlmostEqual(
             diagnostics["actual_fill_stop_distance_atr"],
             diagnostics["actual_fill_stop_distance_toman"] / 100.0,
         )
+
+    def test_rejects_invalid_minimum_initial_stop_distance(self):
+        with self.assertRaises(ValueError):
+            PaperExecutionConfig(minimum_initial_stop_distance_percent=0)
+        with self.assertRaises(ValueError):
+            PaperExecutionConfig(minimum_initial_stop_distance_percent=50)
 
     def test_existing_position_is_closed_when_its_stop_is_hit(self):
         broker = PaperBroker()
