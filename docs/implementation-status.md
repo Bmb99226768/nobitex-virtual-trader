@@ -63,4 +63,4 @@ This document distinguishes implemented code from live-runtime integration.
 
 ## Safety boundary
 
-Paper-only. Public/read-only Nobitex market data only. No account access, wallet endpoint or real order placement. Do not enable scheduled execution until durable state, idempotency, recovery and end-to-end tests are complete.
+Paper-only. Public/read-only Nobitex market data only. No account access, wallet endpoint or real order placement. The Worker source declares a scheduled dispatch, but production operation must not be considered verified until the deployed Worker, D1 migrations, durable-state recovery, GitHub dispatch and Bale delivery have passed an end-to-end cycle. Keep the system paper-only throughout validation.
