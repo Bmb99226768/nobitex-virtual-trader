@@ -49,6 +49,9 @@ class RunnerTests(unittest.TestCase):
         message = messages[0]["message"]
         self.assertIn("\n", message)
         self.assertNotIn("\\n", message)
+        self.assertIn("10.00", message)
+        self.assertIn("12,000.00 تومان", message)
+        self.assertIn("11,700.00 تومان", message)
 
     def test_builds_state_payload_without_mutating_virtual_portfolio(self):
         broker = PaperBroker()
