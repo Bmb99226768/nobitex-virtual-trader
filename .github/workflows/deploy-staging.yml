@@ -51,6 +51,15 @@ jobs:
             "https://api.cloudflare.com/client/v4/user/tokens/verify")"
           echo "$response" | jq -e '.success == true and .result.status == "active"'
 
+      - name: Inspect Cloudflare scheduler secret names (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for config in wrangler.jsonc wrangler.staging.jsonc; do
+            echo "Secret names for Worker configured by $config (values are never displayed):"
+            npx --yes wrangler@4 secret list --config "$config" | jq -r '.[].name' | sort
+          done
+
       - name: Apply migrations to the staging D1 database only
         run: |
           npx --yes wrangler@4 d1 migrations apply nobitex-virtual-history-staging \
