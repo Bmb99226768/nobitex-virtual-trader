@@ -92,6 +92,15 @@ jobs:
           test -n "$CLOUDFLARE_STATE_TOKEN"
           printf '%s' "$CLOUDFLARE_STATE_TOKEN" | npx --yes wrangler@4 secret put INTERNAL_API_TOKEN_AZMAYESHI --config wrangler.staging.jsonc
 
+      - name: Synchronize the staging GitHub Actions dispatch token
+        shell: bash
+        env:
+          DISPATCH_TOKEN: ${{ secrets.NOBITEX_GITHUB_ACTIONS_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$DISPATCH_TOKEN"
+          printf '%s' "$DISPATCH_TOKEN" | npx --yes wrangler@4 secret put GITHUB_ACTIONS_TOKEN --config wrangler.staging.jsonc
+
       - name: Verify experimental token against the deployed staging Worker
         shell: bash
         run: |
