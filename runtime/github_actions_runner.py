@@ -86,6 +86,8 @@ def _format_instance_message(message, label=None):
 
 
 def _send_bale(message, *, token, chat_id, timeout=15):
+    if os.environ.get("BALE_NOTIFICATIONS_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
+        return {"sent": False, "skipped": True, "reason": "Bale notifications disabled for this instance"}
     if not token or not chat_id:
         return {"sent": False, "reason": "Bale secrets are not configured"}
     url = f"https://tapi.bale.ai/bot{token}/sendMessage"
