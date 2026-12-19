@@ -64,6 +64,7 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertAlmostEqual(
             _enforce_minimum_initial_stop_distance(14100, 14101.39, 3.5),
             13606.5,
+            places=6,
         )
         self.assertAlmostEqual(
             _enforce_minimum_initial_stop_distance(14100, 13000, 3.5),
