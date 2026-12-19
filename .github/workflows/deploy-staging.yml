@@ -20,7 +20,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
-      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_AZMAYESHI_STATE_TOKEN }}
+      CLOUDFLARE_STATE_TOKEN: ${{ secrets.INTERNAL_API_TOKEN_AZMAYESHI }}
     steps:
       - name: Checkout isolated realtime branch
         uses: actions/checkout@v4
