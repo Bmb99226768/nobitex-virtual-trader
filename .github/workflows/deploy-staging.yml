@@ -60,23 +60,6 @@ jobs:
             npx --yes wrangler@4 secret list --config "$config" | jq -r '.[].name' | sort
           done
 
-      - name: Inspect deployed Cron triggers and staging audit (read-only)
-        shell: bash
-        run: |
-          set -euo pipefail
-          for script in nobitex-virtual-trader nobitex-virtual-trader-staging; do
-            echo "Cloudflare Cron schedules for $script:"
-            curl --fail-with-body --silent --show-error \
-              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$script/schedules" \
-              | jq '{success, schedules: .result.schedules}'
-          done
-          echo "Recent staging Worker Cron audit events:"
-          curl --fail-with-body --silent --show-error \
-            -H "Authorization: Bearer $CLOUDFLARE_STATE_TOKEN" \
-            "https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev/internal/cron-status" \
-            | jq '{ok, configured_cron, event_count, events}'
-
       - name: Apply migrations to the staging D1 database only
         run: |
           npx --yes wrangler@4 d1 migrations apply nobitex-virtual-history-staging \
@@ -118,6 +101,23 @@ jobs:
           fi
           jq -e '.ok == true and (.paused | type == "boolean")' /tmp/staging-control.json >/dev/null
           echo "Experimental token authenticated successfully; no scan or trade was run."
+
+      - name: Inspect deployed Cron triggers and staging audit (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for script in nobitex-virtual-trader nobitex-virtual-trader-staging; do
+            echo "Cloudflare Cron schedules for $script:"
+            curl --fail-with-body --silent --show-error \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$script/schedules" \
+              | jq '{success, schedules: .result.schedules}'
+          done
+          echo "Recent staging Worker Cron audit events:"
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_STATE_TOKEN" \
+            "https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev/internal/cron-status" \
+            | jq '{ok, configured_cron, event_count, events}'
 
       - name: Deploy isolated realtime sidecar
         run: npx --yes wrangler@4 deploy --config realtime/wrangler.jsonc
