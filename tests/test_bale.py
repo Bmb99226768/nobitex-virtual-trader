@@ -1,5 +1,5 @@
 import unittest
-from virtual_trader.bale import format_event_message, send_bale_message
+from virtual_trader.bale import format_display_number, format_event_message, send_bale_message
 
 
 class FakeResponse:
@@ -24,6 +24,12 @@ class BaleTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["sent"])
         self.assertEqual(len(calls), 1)
         self.assertNotIn("secret", str(result))
+
+    def test_display_numbers_are_rounded_to_two_decimals(self):
+        self.assertEqual(format_display_number('12.1351123408'), '12.14')
+        self.assertEqual(format_display_number('137342.5000000000'), '137,342.50')
+        self.assertEqual(format_display_number('71036.1475'), '71,036.15')
+        self.assertEqual(format_display_number('70219.7189'), '70,219.72')
 
     def test_event_formatter_requires_message(self):
         self.assertEqual(format_event_message({"message": "سلام"}), "سلام")
