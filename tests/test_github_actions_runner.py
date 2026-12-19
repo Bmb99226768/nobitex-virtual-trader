@@ -91,6 +91,20 @@ class RunnerTests(unittest.TestCase):
         }])
         self.assertIn("سود/زیان خالص این بخش: نامشخص", messages[0]["message"])
 
+    def test_bale_notifications_include_instance_label(self):
+        from runtime.github_actions_runner import _format_instance_message
+
+        with patch.dict("os.environ", {"TRADER_INSTANCE_LABEL": "آزمایشی"}):
+            self.assertEqual(
+                _format_instance_message("آغاز چرخه"),
+                "【ربات آزمایشی】\\nآغاز چرخه",
+            )
+        with patch.dict("os.environ", {"TRADER_INSTANCE_LABEL": "اصلی"}):
+            self.assertEqual(
+                _format_instance_message("خرید مجازی"),
+                "【ربات اصلی】\\nخرید مجازی",
+            )
+
     def test_builds_state_payload_without_mutating_virtual_portfolio(self):
         broker = PaperBroker()
         state = {"version": 4, "broker_snapshot": broker.snapshot()}
