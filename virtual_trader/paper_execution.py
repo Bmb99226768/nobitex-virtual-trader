@@ -95,6 +95,41 @@ def _frame_values(analysis):
     return atr, support, swing
 
 
+def _attach_realized_exit_pnl(action_record, broker, symbol, before_quantity,
+                              before_entry_cost, before_realized_pnl):
+    """Attach the net realized P&L attributable to this sell fill."""
+    order = action_record.get("exit_order") or {}
+    try:
+        sold = Decimal(str(order.get("filled_quantity") or "0"))
+        if sold <= 0 or before_quantity <= 0:
+            return
+        cost_basis = before_entry_cost * (sold / before_quantity)
+        position = broker.positions.get(symbol)
+        if position is not None:
+            realized_after = position.realized_pnl_accumulated
+        else:
+            closed = next(
+                (item for item in reversed(broker.closed_trades)
+                 if item.get("symbol") == symbol),
+                None,
+            )
+            if closed is None:
+                return
+            realized_after = Decimal(str(closed.get("realized_pnl_toman", "0")))
+        realized_delta = realized_after - before_realized_pnl
+        action_record["realized_pnl_toman"] = str(realized_delta)
+        action_record["realized_pnl_percent"] = (
+            str(realized_delta / cost_basis * Decimal("100"))
+            if cost_basis > 0 else None
+        )
+        action_record["allocated_entry_cost_toman"] = str(cost_basis)
+        action_record["exit_fees_toman"] = str(order.get("fees_toman") or "0")
+        action_record["realized_pnl_cumulative_toman"] = str(realized_after)
+    except (ArithmeticError, InvalidOperation, TypeError, ValueError):
+        # Never invent a P&L figure when the fill/basis data is incomplete.
+        return
+
+
 def execute_paper_cycle(
     broker: PaperBroker,
     scan_result: dict,
@@ -137,6 +172,10 @@ def execute_paper_cycle(
                             "reason": "داده ATR یا حمایت معتبر نیست"})
             continue
         try:
+            position_before = broker.positions[symbol]
+            before_quantity = position_before.quantity
+            before_entry_cost = position_before.total_entry_cost
+            before_realized_pnl = position_before.realized_pnl_accumulated
             result = supervise_position(
                 broker, symbol,
                 current_price=float(row["price_toman"]),
@@ -181,6 +220,11 @@ def execute_paper_cycle(
                         "stop_price": explosive_result.get("stop_price"),
                         "exit_decision": explosive_result.get("decision"),
                     })
+            if action_record.get("action") == "exit_submitted":
+                _attach_realized_exit_pnl(
+                    action_record, broker, symbol, before_quantity,
+                    before_entry_cost, before_realized_pnl,
+                )
             actions.append(action_record)
         except Exception as exc:
             errors.append({"symbol": symbol, "stage": "position_management",
