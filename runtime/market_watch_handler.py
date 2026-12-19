@@ -205,9 +205,14 @@ async def process_market_watch_event(
 
     bot_token = str(getattr(env, "BALE_BOT_TOKEN", "") or "")
     chat_id = str(getattr(env, "BALE_CHAT_ID", "") or "")
-    # Realtime WATCH and wave-state changes are internal diagnostics only.
-    # Bale is reserved for confirmed simulated buy/sell fills.
-    messages = _fill_messages(execution["actions"])
+    # A newly classified wave alert is informational, not an order signal.
+    # Send it independently of whether the paper broker opened a position.
+    messages = []
+    wave_alert = wave_result.get("alert") or {}
+    wave_message = str(wave_alert.get("message") or "").strip()
+    if wave_message:
+        messages.append(wave_message)
+    messages.extend(_fill_messages(execution["actions"]))
     sent, failed = 0, 0
     for message in messages:
         result = await bale_sender(message, bot_token=bot_token, chat_id=chat_id)
