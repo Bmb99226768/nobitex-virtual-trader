@@ -56,12 +56,12 @@ class RunnerTests(unittest.TestCase):
         with patch.dict("os.environ", {"TRADER_INSTANCE_LABEL": "آزمایشی"}):
             self.assertEqual(
                 _format_instance_message("آغاز چرخه"),
-                "【ربات آزمایشی】\\nآغاز چرخه",
+                "【ربات آزمایشی】\nآغاز چرخه",
             )
         with patch.dict("os.environ", {"TRADER_INSTANCE_LABEL": "اصلی"}):
             self.assertEqual(
                 _format_instance_message("خرید مجازی"),
-                "【ربات اصلی】\\nخرید مجازی",
+                "【ربات اصلی】\nخرید مجازی",
             )
 
     def test_builds_state_payload_without_mutating_virtual_portfolio(self):
