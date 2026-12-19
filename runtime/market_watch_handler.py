@@ -14,7 +14,7 @@ from market_data.nobitex_public import MarketDataError
 from runtime.scan_cycle import _book_for_strategy
 from runtime.state_bridge import read_persistent_state, write_persistent_state
 from virtual_trader.analysis_service import analyze_market_snapshot
-from virtual_trader.bale import send_bale_message
+from virtual_trader.bale import format_display_number, send_bale_message
 from virtual_trader.paper_broker import PaperBroker
 from virtual_trader.paper_execution import PaperExecutionConfig, execute_paper_cycle
 from virtual_trader.strategy import score_opportunity
@@ -75,9 +75,9 @@ def _fill_messages(actions):
             messages.append(
                 f"🟢 خرید مجازی — {symbol}\n"
                 f"وضعیت: {action.removeprefix('buy_')}\n"
-                f"مقدار: {item.get('quantity')}\n"
-                f"میانگین اجرا: {item.get('average_fill_price')} تومان\n"
-                f"حد ضرر اولیه: {item.get('stop_price')} تومان\n"
+                f"مقدار: {format_display_number(item.get('quantity'))}\n"
+                f"میانگین اجرا: {format_display_number(item.get('average_fill_price'))} تومان\n"
+                f"حد ضرر اولیه: {format_display_number(item.get('stop_price'))} تومان\n"
                 "هیچ سفارش واقعی به نوبیتکس ارسال نشده است."
             )
         elif action == "exit_submitted":
@@ -85,8 +85,8 @@ def _fill_messages(actions):
             if float(order.get("filled_quantity") or 0) > 0:
                 messages.append(
                     f"🔴 فروش مجازی — {symbol}\n"
-                    f"مقدار فروخته‌شده: {order.get('filled_quantity')}\n"
-                    f"میانگین اجرا: {order.get('average_fill_price')} تومان\n"
+                    f"مقدار فروخته‌شده: {format_display_number(order.get('filled_quantity'))}\n"
+                    f"میانگین اجرا: {format_display_number(order.get('average_fill_price'))} تومان\n"
                     "هیچ سفارش واقعی به نوبیتکس ارسال نشده است."
                 )
     return messages
