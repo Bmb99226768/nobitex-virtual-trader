@@ -92,6 +92,9 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertNotIn("AAAIRT", broker.positions)
         self.assertEqual(report["paper_orders_executed"], 1)
         self.assertEqual(report["actions"][0]["action"], "exit_submitted")
+        self.assertLess(float(report["actions"][0]["realized_pnl_toman"]), 0)
+        self.assertLess(float(report["actions"][0]["realized_pnl_percent"]), 0)
+        self.assertGreater(float(report["actions"][0]["exit_fees_toman"]), 0)
 
     def test_watch_candidate_never_opens_a_position(self):
         broker = PaperBroker()
