@@ -29,10 +29,16 @@ class ExplosiveConfig:
 
 @dataclass(frozen=True)
 class ExplosiveExitConfig:
-    protect_after_gain_percent: float = 20.0
-    max_peak_giveback_percent: float = 9.0
-    hard_reversal_5m_percent: float = -2.0
-    minimum_peak_gain_for_giveback_exit: float = 15.0
+    # Short-wave exits are calibrated for frequent, smaller wins rather than
+    # waiting for a 20-30% move. Thresholds are gross price moves; fees and
+    # slippage are handled separately by the paper execution/risk layer.
+    protect_after_gain_percent: float = 3.5
+    max_peak_giveback_percent: float = 1.2
+    hard_reversal_5m_percent: float = -1.2
+    minimum_peak_gain_for_giveback_exit: float = 3.5
+    partial_take_profit_gain_percent: float = 4.2
+    minimum_current_gain_for_partial: float = 3.0
+    partial_exit_fraction: float = 0.5
 
 
 def _num(value):
@@ -228,9 +234,18 @@ def evaluate_explosive_exit(*, entry_price, current_price, peak_price,
     if peak_gain >= config.protect_after_gain_percent and reversal_signals >= 2:
         return {"action": "exit_all", "reason": "چرخش سریع فشار بازار و شکست ساختار کوتاه‌مدت",
                 "peak_gain_percent": round(peak_gain, 2), "current_gain_percent": round(current_gain, 2)}
-    if peak_gain >= 30 and not partial_taken and current_gain > 15:
-        return {"action": "partial_exit", "fraction": 0.25,
-                "reason": "ذخیره بخشی از سود پس از رشد قدرتمند؛ باقی موقعیت برای ادامه موج حفظ شود"}
+    if (
+        peak_gain >= config.partial_take_profit_gain_percent
+        and current_gain >= config.minimum_current_gain_for_partial
+        and not partial_taken
+    ):
+        return {
+            "action": "partial_exit",
+            "fraction": config.partial_exit_fraction,
+            "reason": "ذخیره نیمی از موقعیت پس از رسیدن موج کوتاه‌مدت به هدف سود؛ باقی موقعیت با حد متحرک مدیریت می‌شود",
+            "peak_gain_percent": round(peak_gain, 2),
+            "current_gain_percent": round(current_gain, 2),
+        }
     if peak_gain >= config.protect_after_gain_percent:
         return {"action": "protect_profit", "reason": "سود به محدوده حفاظتی رسیده؛ حد متحرک باید نزدیک‌تر شود",
                 "peak_gain_percent": round(peak_gain, 2), "current_gain_percent": round(current_gain, 2)}

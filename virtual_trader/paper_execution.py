@@ -23,6 +23,8 @@ class PaperExecutionConfig:
     entry_slippage_rate: float = 0.001
     exit_slippage_rate: float = 0.001
     max_spread_percent: float = 2.0
+    explosive_max_spread_percent: float = 1.2
+    explosive_minimum_locked_profit_percent: float = 2.0
     position_allocation_fraction: float = 1 / 3
     stop_atr_multiple: float = 2.0
     support_buffer_atr: float = 0.25
@@ -39,6 +41,10 @@ class PaperExecutionConfig:
                 raise ValueError(f"{name} must be in [0, 0.1)")
         if not 0 < self.position_allocation_fraction <= 1:
             raise ValueError("position_allocation_fraction must be in (0, 1]")
+        if not 0 < self.explosive_max_spread_percent <= self.max_spread_percent:
+            raise ValueError("explosive_max_spread_percent must be positive and no wider than max_spread_percent")
+        if not 0 < self.explosive_minimum_locked_profit_percent <= 5:
+            raise ValueError("explosive_minimum_locked_profit_percent must be in (0, 5]")
 
 
 def _levels(book, side):
@@ -160,6 +166,8 @@ def execute_paper_cycle(
                     orderbook_imbalance=imbalance,
                     below_micro_support=float(row["price_toman"]) < float(swing),
                     protective_atr=atr,
+                    minimum_locked_profit_percent=cfg.explosive_minimum_locked_profit_percent,
+                    exit_slippage_rate=cfg.exit_slippage_rate,
                 )
                 if explosive_result.get("exit_order") is not None:
                     action_record.update({
@@ -187,16 +195,16 @@ def execute_paper_cycle(
             break
         ordinary = row.get("ordinary_opportunity") or {}
         explosive = row.get("explosive_opportunity") or {}
-        # Explosive momentum is watch/alert evidence only. It must never
-        # bypass the ordinary strategy's full multi-timeframe BUY confirmation.
-        if ordinary.get("stage") != "entry_candidate":
-            if explosive.get("stage") == "explosive_entry_candidate":
-                actions.append({
-                    "symbol": symbol,
-                    "action": "entry_blocked",
-                    "reason": "موتور انفجاری به‌تنهایی مجوز خرید ندارد؛ تأیید نهایی استراتژی اصلی لازم است",
-                    "ordinary_stage": ordinary.get("stage", "missing"),
-                })
+        # The two entry engines are independent: a fresh explosive setup may
+        # enter without waiting for the slower 1h/4h trend engine. Both paths
+        # still pass the same risk sizing, stop, liquidity and broker controls.
+        if explosive.get("stage") == "explosive_entry_candidate":
+            entry_strategy = "explosive"
+            entry_spread_limit = cfg.explosive_max_spread_percent
+        elif ordinary.get("stage") == "entry_candidate":
+            entry_strategy = "ordinary"
+            entry_spread_limit = cfg.max_spread_percent
+        else:
             continue
         analysis, book = row.get("analysis") or {}, row.get("order_book") or {}
         atr, support, _ = _frame_values(analysis)
@@ -206,8 +214,8 @@ def execute_paper_cycle(
             spread = float(book.get("spread_percent"))
             if not asks or not bids or bids[0][0] >= asks[0][0]:
                 raise ValueError("دفتر سفارش معتبر نیست")
-            if spread < 0 or spread > cfg.max_spread_percent:
-                raise ValueError("اسپرد از سقف مجاز بیشتر است")
+            if spread < 0 or spread > entry_spread_limit:
+                raise ValueError("اسپرد از سقف مجاز این موتور بیشتر است")
             if atr is None:
                 raise ValueError("داده ATR و حمایت کافی نیست")
             entry_reference = asks[0][0]
@@ -251,7 +259,7 @@ def execute_paper_cycle(
             )
             position.stop_price = Decimal(str(actual_stop))
             position.initial_stop_price = Decimal(str(actual_stop))
-            position.strategy = "explosive" if explosive.get("stage") == "explosive_entry_candidate" else "ordinary"
+            position.strategy = entry_strategy
             actions.append({
                 "symbol": symbol, "action": "buy_" + order["status"],
                 "quantity": order["filled_quantity"],
@@ -292,7 +300,8 @@ def execute_paper_cycle(
                         / atr, 6
                     ),
                 },
-                "strategy": "explosive" if explosive.get("stage") == "explosive_entry_candidate" else "ordinary",
+                "strategy": entry_strategy,
+                "entry_engine": entry_strategy,
             })
         except Exception as exc:
             errors.append({"symbol": symbol, "stage": "entry",

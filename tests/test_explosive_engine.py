@@ -97,11 +97,27 @@ class ExplosiveEntryTests(unittest.TestCase):
 class ExplosiveExitTests(unittest.TestCase):
     def test_holds_strong_move_without_small_fixed_target(self):
         result = evaluate_explosive_exit(
-            entry_price=100, current_price=145, peak_price=148,
+            entry_price=100, current_price=145, peak_price=146,
             return_5m_percent=0.8, orderbook_imbalance=1.4,
         )
         self.assertEqual(result["action"], "partial_exit")
-        self.assertEqual(result["fraction"], 0.25)
+        self.assertEqual(result["fraction"], 0.5)
+
+    def test_takes_partial_profit_on_a_four_percent_short_wave(self):
+        result = evaluate_explosive_exit(
+            entry_price=100, current_price=104.1, peak_price=104.5,
+            return_5m_percent=0.3, orderbook_imbalance=1.3,
+        )
+        self.assertEqual(result["action"], "partial_exit")
+        self.assertEqual(result["fraction"], 0.5)
+
+    def test_protects_smaller_wins_after_profit_threshold(self):
+        result = evaluate_explosive_exit(
+            entry_price=100, current_price=103.8, peak_price=104.0,
+            return_5m_percent=0.2, orderbook_imbalance=1.2,
+            partial_taken=True,
+        )
+        self.assertEqual(result["action"], "protect_profit")
 
     def test_protects_profit_on_two_reversal_signals(self):
         result = evaluate_explosive_exit(
@@ -120,8 +136,9 @@ class ExplosiveExitTests(unittest.TestCase):
 
     def test_keeps_position_when_no_reversal(self):
         result = evaluate_explosive_exit(
-            entry_price=100, current_price=120, peak_price=122,
+            entry_price=100, current_price=120, peak_price=121,
             return_5m_percent=0.4, orderbook_imbalance=1.5,
+            partial_taken=True,
         )
         self.assertEqual(result["action"], "protect_profit")
 
