@@ -64,6 +64,42 @@ class RunnerTests(unittest.TestCase):
                 "【ربات اصلی】\nخرید مجازی",
             )
 
+    def test_sell_notification_displays_net_realized_pnl_and_fees(self):
+        from runtime.github_actions_runner import _paper_trade_messages
+
+        messages = _paper_trade_messages([{
+            "symbol": "AAAIRT",
+            "action": "exit_submitted",
+            "stop_price": "11700",
+            "realized_pnl_toman": "-12500.75",
+            "realized_pnl_percent": "-0.75",
+            "exit_order": {
+                "status": "filled",
+                "filled_quantity": "10",
+                "average_fill_price": "11800",
+                "fees_toman": "295",
+            },
+        }])
+        self.assertEqual(len(messages), 1)
+        message = messages[0]["message"]
+        self.assertIn("سود/زیان خالص این بخش: -12,500.75 تومان (-0.75٪)", message)
+        self.assertIn("کارمزد فروش: 295.00 تومان", message)
+
+    def test_sell_notification_marks_pnl_unknown_when_missing(self):
+        from runtime.github_actions_runner import _paper_trade_messages
+
+        messages = _paper_trade_messages([{
+            "symbol": "AAAIRT",
+            "action": "exit_submitted",
+            "exit_order": {
+                "status": "filled",
+                "filled_quantity": "1",
+                "average_fill_price": "100",
+                "fees_toman": "0.25",
+            },
+        }])
+        self.assertIn("سود/زیان خالص این بخش: نامشخص", messages[0]["message"])
+
     def test_builds_state_payload_without_mutating_virtual_portfolio(self):
         broker = PaperBroker()
         state = {"version": 4, "broker_snapshot": broker.snapshot()}
