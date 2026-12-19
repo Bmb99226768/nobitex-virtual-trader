@@ -104,7 +104,8 @@ class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
                 },
             },
             wave_classifier=lambda symbol, analysis, previous_state=None, *, now: {
-                "state": {"last_seen": now}, "alert": None,
+                "state": {"last_seen": now},
+                "alert": {"type": "wave_start", "message": "هشدار اولیه روند صعودی"},
             },
             bale_sender=bale_sender,
             now=now,
@@ -114,8 +115,8 @@ class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["entry_authorized"])
         self.assertEqual(result["paper_orders_executed"], 0)
         self.assertEqual(result["state_version"], 5)
-        self.assertEqual(result["bale_messages_sent"], 0)
-        self.assertEqual(bale_messages, [])
+        self.assertEqual(result["bale_messages_sent"], 1)
+        self.assertEqual(bale_messages, ["هشدار اولیه روند صعودی"])
         self.assertEqual(len(saved_payloads), 1)
         self.assertEqual(saved_payloads[0]["expected_version"], 4)
         self.assertEqual(saved_payloads[0]["last_scanned_symbol"], "ZZZIRT")
