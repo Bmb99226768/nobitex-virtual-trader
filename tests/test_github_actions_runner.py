@@ -189,7 +189,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result["risk_percent_per_trade"], 2.0)
         self.assertEqual(len(saved_payloads), 1)
 
-    def test_wave_alerts_are_not_sent_to_bale_but_state_is_persisted(self):
+    def test_wave_alerts_are_sent_to_bale_independently_of_paper_entries(self):
         calls = []
         broker = PaperBroker()
         state = {"ok": True, "version": 2, "broker_snapshot": broker.snapshot(),
@@ -216,7 +216,9 @@ class RunnerTests(unittest.TestCase):
             analysis_fn=fake_analysis, wave_classifier=wave_classifier,
         )
         self.assertEqual(result["alerts_generated"], 1)
-        self.assertEqual(calls, [])
+        self.assertEqual(result["alerts_sent"], 1)
+        self.assertEqual(result["alerts_failed"], 0)
+        self.assertEqual(calls, ["آغاز موج"])
         self.assertTrue(saved_payloads[0]["wave_states"]["AAAIRT"]["active"])
 
     def test_paused_runner_exits_before_state_read_scan_or_bale(self):
