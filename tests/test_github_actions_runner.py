@@ -53,6 +53,44 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("12,000.00 تومان", message)
         self.assertIn("11,700.00 تومان", message)
 
+    def test_sell_notification_displays_net_realized_pnl_and_percent(self):
+        from runtime.github_actions_runner import _paper_trade_messages
+
+        messages = _paper_trade_messages([{
+            "symbol": "MMTIRT",
+            "action": "exit_submitted",
+            "stop_price": "47796.5",
+            "realized_pnl_toman": "12500.75",
+            "realized_pnl_percent": "4.25",
+            "exit_order": {
+                "status": "filled",
+                "filled_quantity": "19.92",
+                "average_fill_price": "48921",
+                "fees_toman": "2436.07",
+            },
+        }])
+        self.assertEqual(len(messages), 1)
+        message = messages[0]["message"]
+        self.assertIn("سود/زیان خالص این بخش: 12,500.75 تومان (4.25٪)", message)
+        self.assertIn("کارمزد فروش: 2,436.07 تومان", message)
+        self.assertIn("حد ضرر ثبت‌شده: 47,796.50 تومان", message)
+        self.assertIn("هیچ سفارش واقعی", message)
+
+    def test_sell_notification_marks_profit_unknown_when_pnl_missing(self):
+        from runtime.github_actions_runner import _paper_trade_messages
+
+        messages = _paper_trade_messages([{
+            "symbol": "AAAIRT",
+            "action": "exit_submitted",
+            "exit_order": {
+                "status": "filled",
+                "filled_quantity": "1",
+                "average_fill_price": "100",
+                "fees_toman": "0.25",
+            },
+        }])
+        self.assertIn("سود/زیان خالص این بخش: نامشخص", messages[0]["message"])
+
     def test_builds_state_payload_without_mutating_virtual_portfolio(self):
         broker = PaperBroker()
         state = {"version": 4, "broker_snapshot": broker.snapshot()}
