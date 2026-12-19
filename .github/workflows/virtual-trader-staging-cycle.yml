@@ -28,6 +28,7 @@ jobs:
       CLOUDFLARE_STATE_URL: https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev
       BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
       BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
+      TRADER_INSTANCE_LABEL: "آزمایشی"
       SCAN_BATCH_SIZE: ${{ inputs.batch_size || '162' }}
       NOBITEX_REQUEST_DELAY_SECONDS: "0.5"
     steps:
