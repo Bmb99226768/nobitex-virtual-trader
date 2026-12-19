@@ -22,7 +22,7 @@ This document distinguishes implemented code from live-runtime integration.
 - Paper position state persists the explosive partial-exit flag and triggered-stop latch through snapshot/restore. Partial sell fills are accumulated across the life of a position and recorded as one completed trade only when the position is fully closed.
 - Stateful wave alerts distinguish early wave start from acceleration after an already extended move (for example, >=12% over 2h or >=10% over 1h), strengthening, weakening, invalidation and entry-candidate events. Caller must persist returned state to suppress repeats across restarts.
 - Multi-timeframe opportunity scoring and hard gates for IRT quote, allowed price range, daily extension, spread and analysis readiness.
-- Pure risk sizing with fees/slippage and ATR/support initial stop plus monotonic trailing-stop calculations.
+- Pure risk sizing with fees/slippage and ATR/support initial stop plus a configurable 3.5% minimum initial stop-distance floor, followed by monotonic trailing-stop calculations.
 - In-memory spot paper broker that consumes order-book depth, models fees, partial fills, cash and positions, and supports snapshot serialization/restoration.
 - Position supervision that advances the stop and requests simulated exits using bid depth.
 - Persian five-day report formatter.
