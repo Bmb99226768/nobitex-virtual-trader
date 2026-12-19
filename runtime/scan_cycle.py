@@ -47,6 +47,7 @@ def run_scan_cycle(
     wave_states: dict | None = None,
     now: int | None = None,
     batch_size: int = 162,
+    scan_all_markets: bool = False,
     request_delay_seconds: float = 0.75,
     sleep: Callable[[float], None] = time.sleep,
     analysis_fn=analyze_market_snapshot,
@@ -66,11 +67,14 @@ def run_scan_cycle(
     timestamp = int(time.time() if now is None else now)
     states = {str(k).upper(): dict(v) for k, v in (wave_states or {}).items()}
     markets = client.get_toman_markets()
+    # The production runner must inspect the entire live eligible universe.
+    # Keep bounded rotation available to callers that explicitly request it.
+    effective_batch_size = max(batch_size, len(markets)) if scan_all_markets else batch_size
     selected, next_cursor = select_rotating_batch(
         markets,
         last_scanned_symbol=last_scanned_symbol,
         priority_symbols=open_positions,
-        batch_size=batch_size,
+        batch_size=effective_batch_size,
     )
 
     results, alerts, failures = [], [], []
