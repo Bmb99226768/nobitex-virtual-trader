@@ -161,8 +161,11 @@ def run_scan_cycle(
                 setup_stage = str((analysis.get("setup") or {}).get("stage") or "")
                 explosive_stage = str((analysis.get("explosive_opportunity") or {}).get("stage") or "")
                 candidate = setup_stage == "momentum_alert" or explosive_stage == "explosive_entry_candidate"
-                last_candidate_alert = int(next_wave_state.get("last_candidate_alert_time") or 0)
-                if candidate and timestamp - last_candidate_alert >= 10800:
+                last_candidate_alert = next_wave_state.get("last_candidate_alert_time")
+                if candidate and (
+                    last_candidate_alert is None
+                    or timestamp - int(last_candidate_alert) >= 10800
+                ):
                     fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
                     windows = fast.get("windows") or {}
                     short_text = " | ".join(
