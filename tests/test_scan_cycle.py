@@ -153,6 +153,35 @@ class ScanCycleTests(unittest.TestCase):
         self.assertEqual(result["scanned_market_count"], 2)
         self.assertEqual(result["last_scanned_symbol"], "BBBIRT")
 
+    def test_candidate_watch_alert_is_emitted_once_per_cooldown_without_buy_approval(self):
+        client = FakeClient()
+
+        def candidate_analysis(**kwargs):
+            return {
+                "status": "ok",
+                "timeframes": {"5m": {"close": 12000}},
+                "setup": {"stage": "momentum_alert"},
+                "explosive_opportunity": {"stage": "explosive_entry_candidate"},
+                "short_wave": {"fast_momentum": {
+                    "windows": {"5m": 0.8, "10m": 1.2, "15m": 1.5},
+                }},
+            }
+
+        first = run_scan_cycle(
+            client, now=10000, request_delay_seconds=0,
+            analysis_fn=candidate_analysis, wave_classifier=fake_wave,
+        )
+        self.assertEqual(len(first["alerts"]), 3)
+        self.assertEqual(first["alerts"][0]["type"], "entry_candidate_watch")
+        self.assertIn("تأیید خرید نیست", first["alerts"][0]["message"])
+        state = first["wave_states"]["AAAIRT"]
+        second = run_scan_cycle(
+            client, wave_states=first["wave_states"], now=11000,
+            request_delay_seconds=0, analysis_fn=candidate_analysis,
+            wave_classifier=fake_wave,
+        )
+        self.assertEqual(second["alerts"], [])
+
     def test_rejects_invalid_batch_and_delay(self):
         client = FakeClient()
         with self.assertRaises(ValueError):
