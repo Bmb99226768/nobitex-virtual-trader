@@ -107,6 +107,16 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertLess(float(report["actions"][0]["realized_pnl_percent"]), 0)
         self.assertGreater(float(report["actions"][0]["exit_fees_toman"]), 0)
 
+    def test_cash_rounding_never_creates_an_over_budget_paper_order(self):
+        broker = PaperBroker()
+        broker.cash = Decimal("499999.9999999999")
+        report = execute_paper_cycle(
+            broker, {"results": [market_row()]}, timestamp=10,
+        )
+        self.assertEqual(len(broker.positions), 1)
+        self.assertGreaterEqual(broker.cash, Decimal("0"))
+        self.assertEqual(report["paper_orders_executed"], 1)
+
     def test_existing_hard_stop_still_executes_when_atr_data_is_missing(self):
         broker = PaperBroker()
         entry_book = {
