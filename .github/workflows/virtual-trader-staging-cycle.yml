@@ -2,7 +2,7 @@ name: Nobitex Staging Virtual Trader Cycle
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/20 * * * *"
   workflow_dispatch:
     inputs:
       batch_size:
@@ -23,13 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
       CLOUDFLARE_STATE_URL: https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev
+      CLOUDFLARE_STATE_TOKEN: ${{ secrets.CLOUDFLARE_AZMAYESHI_STATE_TOKEN }}
       BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
       BALE_CHAT_ID: ${{ secrets.BALE_CHAT_ID }}
       TRADER_INSTANCE_LABEL: "آزمایشی"
-      BALE_NOTIFICATIONS_ENABLED: "true"
       SCAN_BATCH_SIZE: ${{ inputs.batch_size || '162' }}
       NOBITEX_REQUEST_DELAY_SECONDS: "0.5"
     steps:
@@ -37,45 +35,29 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: staging/independent-explosive-paper-entry
-      - name: Refuse non-staging state bridge
-        run: |
-          test -n "$CLOUDFLARE_STATE_URL"
-          python - <<'PY'
-          import os
-          from urllib.parse import urlparse
-          host = urlparse(os.environ["CLOUDFLARE_STATE_URL"]).hostname
-          print(f"State bridge host: {host}")
-          if host != "nobitex-virtual-trader-staging.maryam-bahram95.workers.dev":
-              raise SystemExit("Refusing to run: state bridge is not the isolated staging Worker")
-          PY
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
-      - name: Install Python Worker dependencies
+
+      - name: Install Python dependencies
         run: uv sync
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Generate and install a staging-only state token
-        id: state-token
+
+      - name: Verify isolated staging bridge credentials
         shell: bash
         run: |
-          test -n "$CLOUDFLARE_API_TOKEN"
-          token="$(openssl rand -hex 32)"
-          echo "::add-mask::$token"
-          echo "token=$token" >> "$GITHUB_OUTPUT"
-          printf '%s' "$token" | npx --yes wrangler@4 secret put INTERNAL_API_TOKEN_AZMAYESHI --config wrangler.staging.jsonc
-          uv run pywrangler deploy --config wrangler.staging.jsonc
-          sleep 8
-          curl --fail-with-body --silent --show-error \
-            -H "Authorization: Bearer $token" \
-            "$CLOUDFLARE_STATE_URL/internal/state" >/dev/null
-          echo "Staging state bridge authentication verified."
-      - name: Run one staging paper-analysis cycle
-        env:
-          CLOUDFLARE_STATE_TOKEN: ${{ steps.state-token.outputs.token }}
-        run: python -m runtime.github_actions_runner
+          set -euo pipefail
+          test -n "$CLOUDFLARE_STATE_TOKEN"
+          test "$CLOUDFLARE_STATE_URL" = "https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev"
+          response="$(curl --fail-with-body --silent --show-error \
+            --header "Authorization: Bearer $CLOUDFLARE_STATE_TOKEN" \
+            "$CLOUDFLARE_STATE_URL/internal/control")"
+          echo "$response" | python -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is True and isinstance(d.get("paused"), bool)'
+          echo "Staging bridge authenticated; no Worker deployment or token rotation is performed during a scan."
+
+      - name: Run one full-universe staging paper cycle
+        run: uv run python -m runtime.github_actions_runner
