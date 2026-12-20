@@ -148,6 +148,13 @@ def score_explosive_opportunity(
         return {"stage": "watch", "reasons": ["تأییدهای موج انفجاری هنوز کامل نیست"],
                 "entry_authorized": False}
 
+    if isinstance(order_book, dict):
+        spread = _float(order_book.get("spread_percent"))
+    else:
+        spread = _float(getattr(order_book, "spread_percent", None))
+    if spread is None or spread < 0 or spread > float(max_spread_percent):
+        return {"stage": "rejected", "reasons": ["اسپرد برای ورود موج انفجاری مناسب نیست"],
+                "entry_authorized": False}
     # An explosive signal may bypass the ordinary daily-change ceiling, but it
     # must never buy while the latest 10m/15m price structure is already falling.
     # This prevents a brief 5m spike plus volume from authorizing an entry
@@ -163,13 +170,6 @@ def score_explosive_opportunity(
         return {"stage": "watch",
                 "short_window_returns": {"10m": return_10m, "15m": return_15m},
                 "reasons": ["مومنتوم ۱۰ یا ۱۵ دقیقه‌ای منفی است؛ ورود تا تثبیت یا بازگشت قدرت خرید متوقف شد"],
-                "entry_authorized": False}
-    if isinstance(order_book, dict):
-        spread = _float(order_book.get("spread_percent"))
-    else:
-        spread = _float(getattr(order_book, "spread_percent", None))
-    if spread is None or spread < 0 or spread > float(max_spread_percent):
-        return {"stage": "rejected", "reasons": ["اسپرد برای ورود موج انفجاری مناسب نیست"],
                 "entry_authorized": False}
     return {
         "stage": "explosive_entry_candidate",
