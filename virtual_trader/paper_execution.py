@@ -178,8 +178,36 @@ def execute_paper_cycle(
         analysis, book = row.get("analysis") or {}, row.get("order_book") or {}
         atr, support, swing = _frame_values(analysis)
         if atr is None:
-            actions.append({"symbol": symbol, "action": "manage_skipped",
-                            "reason": "داده ATR یا حمایت معتبر نیست"})
+            # Missing ATR must not disable an already-established hard stop.
+            # Keep the existing stop active and execute it against live bids
+            # whenever the current market price has crossed it.
+            position_before = broker.positions[symbol]
+            existing_stop = position_before.stop_price
+            current_price = float(row["price_toman"])
+            if existing_stop is not None and current_price <= float(existing_stop):
+                before_quantity = position_before.quantity
+                before_entry_cost = position_before.total_entry_cost
+                before_realized_pnl = position_before.realized_pnl_accumulated
+                order = broker.submit_market_sell(
+                    symbol, book, quantity=position_before.quantity,
+                    fee_rate=cfg.fee_rate, timestamp=timestamp,
+                )
+                action_record = {
+                    "symbol": symbol, "action": "exit_submitted",
+                    "stop_price": str(existing_stop), "exit_order": order,
+                    "reason": "حد ضرر قبلی فعال شد؛ داده ATR برای به‌روزرسانی trailing موجود نبود",
+                }
+                _attach_realized_exit_pnl(
+                    action_record, broker, symbol, before_quantity,
+                    before_entry_cost, before_realized_pnl,
+                )
+                actions.append(action_record)
+            else:
+                actions.append({
+                    "symbol": symbol, "action": "manage_skipped",
+                    "stop_price": str(existing_stop) if existing_stop is not None else None,
+                    "reason": "داده ATR یا حمایت برای به‌روزرسانی trailing معتبر نیست؛ حد ضرر قبلی حفظ شد",
+                })
             continue
         try:
             position_before = broker.positions[symbol]
@@ -284,10 +312,17 @@ def execute_paper_cycle(
                 entry_reference, stop, cfg.minimum_initial_stop_distance_percent
             )
             risk_budget = float(broker.initial_cash) * cfg.risk_percent / 100.0
+            # Leave a tiny cash cushion so float rounding cannot make the
+            # broker reject a budget that was sized to the exact available cash.
+            cash_available = max(
+                0.0, float(broker.cash) - max(1.0, abs(float(broker.cash)) * 1e-9)
+            )
             allocation_cap = min(
                 float(broker.initial_cash) * cfg.position_allocation_fraction,
-                float(broker.cash),
+                cash_available,
             )
+            if allocation_cap <= 0:
+                raise ValueError("وجه نقد آزاد برای خرید مجازی کافی نیست")
             sizing = calculate_position_size(
                 entry_price=entry_reference,
                 stop_price=stop,
