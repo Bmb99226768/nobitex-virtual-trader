@@ -25,7 +25,8 @@ class FakeClient:
     def get_order_book(self, symbol):
         self.calls.append(("book", symbol))
         return SimpleNamespace(
-            spread_percent=Decimal("0.5"), bids=(), asks=()
+            spread_percent=Decimal("0.5"), bids=(), asks=(),
+            last_trade_price_toman=Decimal("12100"),
         )
 
 
@@ -57,6 +58,8 @@ class ScanCycleTests(unittest.TestCase):
                          ["CCCIRT", "BBBIRT"])
         self.assertEqual(result["last_scanned_symbol"], "BBBIRT")
         self.assertEqual(result["scanned_market_count"], 2)
+        self.assertEqual(result["results"][0]["price_toman"], "12100")
+        self.assertEqual(result["results"][0]["price_source"], "order_book_last_trade")
         self.assertEqual(result["request_count"], 9)
         self.assertEqual(result["request_metrics"]["get_toman_markets"]["count"], 1)
         self.assertEqual(result["request_metrics"]["get_candles"]["count"], 6)
@@ -79,6 +82,17 @@ class ScanCycleTests(unittest.TestCase):
             [item["symbol"] for item in result["results"]],
             ["AAAIRT", "BBBIRT", "CCCIRT"],
         )
+
+    def test_runner_can_force_complete_universe_even_when_batch_limit_is_smaller(self):
+        client = FakeClient()
+        result = run_scan_cycle(
+            client, batch_size=2, scan_all_markets=True,
+            now=125, request_delay_seconds=0,
+            analysis_fn=fake_analysis, wave_classifier=fake_wave,
+        )
+        self.assertEqual(result["eligible_market_count"], 3)
+        self.assertEqual(result["selected_market_count"], 3)
+        self.assertEqual(result["scanned_market_count"], 3)
 
     def test_persists_wave_state_and_keeps_going_after_market_failure(self):
         client = FakeClient()
