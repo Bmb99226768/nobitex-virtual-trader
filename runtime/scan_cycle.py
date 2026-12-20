@@ -174,10 +174,10 @@ def run_scan_cycle(
                         "symbol": symbol,
                         "type": "entry_candidate_watch",
                         "message": (
-                            f"هشدار بررسی فرصت — ارز: {symbol}\\n"
+                            f"هشدار بررسی فرصت — ارز: {symbol}\n"
                             f"وضعیت ساختار: {setup_stage or 'نامشخص'} | "
-                            f"موتور انفجاری: {explosive_stage or 'نامشخص'}\\n"
-                            f"{short_text}\\n"
+                            f"موتور انفجاری: {explosive_stage or 'نامشخص'}\n"
+                            f"{short_text}\n"
                             "این فقط هشدار بررسی است؛ تأیید خرید نیست و ممکن است به‌دلیل "
                             "ریسک، نقدشوندگی یا محدودیت تعداد موقعیت‌ها معامله‌ای انجام نشود."
                         ),
