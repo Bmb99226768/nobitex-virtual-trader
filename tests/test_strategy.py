@@ -75,8 +75,7 @@ class StrategyTests(unittest.TestCase):
     def test_blocks_explosive_entry_when_short_window_returns_are_missing(self):
         result = score_explosive_opportunity(
             symbol="EIGENIRT", price_toman=25145, day_change_percent=12,
-            explosive_assessment={"stage": "explosive_candidate", "score": 4,
-                                  "returns": {"10m": 0.2, "15m": 0.4}},
+            explosive_assessment={"stage": "explosive_candidate", "score": 4},
             order_book={"spread_percent": 0.6},
         )
         self.assertEqual(result["stage"], "watch")
@@ -105,7 +104,8 @@ class StrategyTests(unittest.TestCase):
     def test_fresh_explosive_candidate_does_not_require_daily_change(self):
         result = score_explosive_opportunity(
             symbol="ATIRT", price_toman=25000, day_change_percent=None,
-            explosive_assessment={"stage": "explosive_candidate", "score": 4},
+            explosive_assessment={"stage": "explosive_candidate", "score": 4,
+                                  "returns": {"10m": 0.2, "15m": 0.4}},
             order_book={"spread_percent": 0.6},
         )
         self.assertEqual(result["stage"], "explosive_entry_candidate")
