@@ -54,10 +54,31 @@ class StrategyTests(unittest.TestCase):
     def test_fresh_explosive_setup_can_bypass_ordinary_daily_chase_gate(self):
         result = score_explosive_opportunity(
             symbol="PONSIRT", price_toman=25000, day_change_percent=48,
-            explosive_assessment={"stage": "explosive_candidate", "score": 4},
+            explosive_assessment={"stage": "explosive_candidate", "score": 4,
+                                  "returns": {"10m": 0.2, "15m": 0.4}},
             order_book={"spread_percent": 0.6},
         )
         self.assertEqual(result["stage"], "explosive_entry_candidate")
+        self.assertFalse(result["entry_authorized"])
+
+    def test_blocks_explosive_entry_when_10m_or_15m_momentum_is_negative(self):
+        result = score_explosive_opportunity(
+            symbol="EIGENIRT", price_toman=25145, day_change_percent=12,
+            explosive_assessment={"stage": "explosive_candidate", "score": 4,
+                                  "returns": {"10m": -0.413, "15m": -0.413}},
+            order_book={"spread_percent": 0.6},
+        )
+        self.assertEqual(result["stage"], "watch")
+        self.assertFalse(result["entry_authorized"])
+        self.assertIn("short_window_returns", result)
+
+    def test_blocks_explosive_entry_when_short_window_returns_are_missing(self):
+        result = score_explosive_opportunity(
+            symbol="EIGENIRT", price_toman=25145, day_change_percent=12,
+            explosive_assessment={"stage": "explosive_candidate", "score": 4},
+            order_book={"spread_percent": 0.6},
+        )
+        self.assertEqual(result["stage"], "watch")
         self.assertFalse(result["entry_authorized"])
 
     def test_quiet_and_insufficient_explosive_states_are_preserved(self):
