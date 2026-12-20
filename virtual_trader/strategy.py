@@ -147,6 +147,23 @@ def score_explosive_opportunity(
     if stage != "explosive_candidate":
         return {"stage": "watch", "reasons": ["تأییدهای موج انفجاری هنوز کامل نیست"],
                 "entry_authorized": False}
+
+    # An explosive signal may bypass the ordinary daily-change ceiling, but it
+    # must never buy while the latest 10m/15m price structure is already falling.
+    # This prevents a brief 5m spike plus volume from authorizing an entry
+    # during a broader short-term reversal.
+    returns = (explosive_assessment or {}).get("returns") or {}
+    return_10m = _float(returns.get("10m"))
+    return_15m = _float(returns.get("15m"))
+    if return_10m is None or return_15m is None:
+        return {"stage": "watch",
+                "reasons": ["بازده ۱۰ و ۱۵ دقیقه‌ای برای تأیید جهت حرکت در دسترس نیست"],
+                "entry_authorized": False}
+    if return_10m < 0 or return_15m < 0:
+        return {"stage": "watch",
+                "short_window_returns": {"10m": return_10m, "15m": return_15m},
+                "reasons": ["مومنتوم ۱۰ یا ۱۵ دقیقه‌ای منفی است؛ ورود تا تثبیت یا بازگشت قدرت خرید متوقف شد"],
+                "entry_authorized": False}
     if isinstance(order_book, dict):
         spread = _float(order_book.get("spread_percent"))
     else:
@@ -159,8 +176,10 @@ def score_explosive_opportunity(
         "score": (explosive_assessment or {}).get("score", 0),
         "day_change_percent": day_change,
         "spread_percent": spread,
+        "short_window_returns": {"10m": return_10m, "15m": return_15m},
         "reasons": [
             "موتور اختصاصی، شروع حرکت انفجاری را تأیید کرده است",
+            "مومنتوم ۱۰ و ۱۵ دقیقه‌ای منفی نیست؛ ورود در جهت حرکت کوتاه‌مدت بررسی شده است",
             "محدودیت رشد روزانه استراتژی عادی اعمال نشد؛ تازگی موج با بازه‌های ۲ و ۳ ساعته سنجیده شده است",
             "پیش از خرید مجازی، کنترل ریسک و شبیه‌سازی عمق دفتر سفارش الزامی است",
         ],
