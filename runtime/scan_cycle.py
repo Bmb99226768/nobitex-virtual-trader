@@ -51,6 +51,7 @@ def run_scan_cycle(
     sleep: Callable[[float], None] = time.sleep,
     analysis_fn=analyze_market_snapshot,
     wave_classifier=classify_wave_alert,
+    scan_all_markets: bool = False,
 ) -> dict:
     """Scan one fair batch; open positions are always placed at the front.
 
@@ -74,11 +75,12 @@ def run_scan_cycle(
         "count": 1, "total_ms": round(stats_elapsed_ms, 2),
         "max_ms": round(stats_elapsed_ms, 2),
     }
+    effective_batch_size = max(batch_size, len(markets)) if scan_all_markets else batch_size
     selected, next_cursor = select_rotating_batch(
         markets,
         last_scanned_symbol=last_scanned_symbol,
         priority_symbols=open_positions,
-        batch_size=batch_size,
+        batch_size=effective_batch_size,
     )
 
     results, alerts, failures = [], [], []
@@ -113,11 +115,19 @@ def run_scan_cycle(
             candles_1h = request(client.get_candles, symbol, "60", count=100)
             candles_4h = request(client.get_candles, symbol, "240", count=100)
             book = request(client.get_order_book, symbol)
+            # Market stats are fetched once before the full scan and can be many
+            # minutes old by the time a late symbol is processed. Prefer the
+            # freshly timestamp-validated order-book last trade for all entry
+            # and paper-execution price decisions.
+            book_price = (book.get("last_trade_price_toman") if isinstance(book, dict)
+                          else getattr(book, "last_trade_price_toman", None))
+            live_price = book_price if book_price is not None else market.price_toman
+            price_source = "order_book_last_trade" if book_price is not None else "market_stats_fallback"
             analysis = analysis_fn(
                 candles_5m=candles_5m,
                 candles_1h=candles_1h,
                 candles_4h=candles_4h,
-                live_price=market.price_toman,
+                live_price=live_price,
                 order_book=book,
                 day_change_percent=market.day_change_percent,
                 symbol=symbol,
@@ -125,7 +135,7 @@ def run_scan_cycle(
             book_summary = _book_for_strategy(book)
             ordinary = score_opportunity(
                 symbol=symbol,
-                price_toman=market.price_toman,
+                price_toman=live_price,
                 day_change_percent=market.day_change_percent,
                 analysis=analysis,
                 order_book=book_summary,
@@ -145,7 +155,8 @@ def run_scan_cycle(
                 })
             results.append({
                 "symbol": symbol,
-                "price_toman": _decimal_text(market.price_toman),
+                "price_toman": _decimal_text(live_price),
+                "price_source": price_source,
                 "day_change_percent": _decimal_text(market.day_change_percent),
                 "analysis_status": analysis.get("status"),
                 "ordinary_opportunity": ordinary,
