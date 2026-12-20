@@ -208,6 +208,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         now=timestamp,
         batch_size=batch_size,
         request_delay_seconds=request_delay_seconds,
+        scan_all_markets=True,
         **({"analysis_fn": analysis_fn} if analysis_fn is not None else {}),
         **({"wave_classifier": wave_classifier} if wave_classifier is not None else {}),
     )
