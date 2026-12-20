@@ -159,6 +159,58 @@ def _paper_trade_messages(actions):
     return messages
 
 
+def _open_position_valuation(broker, scan_result, *, fee_rate=0.0025, slippage_rate=0.001):
+    """Estimate net liquidation PnL from fresh bid depth; never changes broker state."""
+    from decimal import Decimal
+
+    rows = {str(row.get("symbol", "")).upper(): row for row in scan_result.get("results", [])}
+    valuations = []
+    for symbol, position in broker.positions.items():
+        row = rows.get(str(symbol).upper()) or {}
+        book = row.get("order_book") or {}
+        bids = book.get("bids") or []
+        remaining = position.quantity
+        gross = Decimal("0")
+        covered = Decimal("0")
+        for level in bids:
+            try:
+                price = Decimal(str(level.get("price_toman")))
+                available = Decimal(str(level.get("quantity")))
+            except Exception:
+                continue
+            if price <= 0 or available <= 0:
+                continue
+            quantity = min(remaining, available)
+            gross += quantity * price * (Decimal("1") - Decimal(str(slippage_rate)))
+            covered += quantity
+            remaining -= quantity
+            if remaining <= Decimal("0.00000001"):
+                break
+        if covered <= 0:
+            valuations.append({"symbol": symbol, "quantity": str(position.quantity),
+                               "average_entry_price": str(position.average_entry_price),
+                               "status": "missing_bid_depth"})
+            continue
+        net_proceeds = gross * (Decimal("1") - Decimal(str(fee_rate)))
+        allocated_cost = position.total_entry_cost * (covered / position.quantity)
+        pnl = net_proceeds - allocated_cost
+        valuations.append({
+            "symbol": symbol,
+            "quantity": str(position.quantity),
+            "average_entry_price": str(position.average_entry_price),
+            "covered_quantity": str(covered),
+            "depth_complete": remaining <= Decimal("0.00000001"),
+            "best_bid_toman": str(bids[0].get("price_toman")),
+            "estimated_net_liquidation_toman": str(net_proceeds),
+            "allocated_entry_cost_toman": str(allocated_cost),
+            "estimated_unrealized_net_pnl_toman": str(pnl),
+            "estimated_unrealized_net_pnl_percent": str(
+                (pnl / allocated_cost * Decimal("100")) if allocated_cost > 0 else Decimal("0")
+            ),
+        })
+    return valuations
+
+
 def build_state_payload(state, scan_result, timestamp, broker_snapshot=None):
     return {
         "expected_version": int(state["version"]),
@@ -296,6 +348,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
             "paper_action": action_by_symbol.get(symbol),
         })
 
+    position_valuations = _open_position_valuation(broker, scan)
     summary = {
         "ok": True,
         "mode": "paper_analysis_only",
@@ -320,6 +373,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "paper_notifications_failed": paper_failed,
         "paper_orders_executed": execution["paper_orders_executed"],
         "paper_open_positions": execution["open_positions"],
+        "open_position_valuations": position_valuations,
         "paper_actions": execution["actions"],
         "paper_execution_errors": execution["errors"],
         "risk_percent_per_trade": execution["risk_percent_per_trade"],
