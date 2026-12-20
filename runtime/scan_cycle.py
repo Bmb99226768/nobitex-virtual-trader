@@ -140,19 +140,50 @@ def run_scan_cycle(
                 analysis=analysis,
                 order_book=book_summary,
             )
+            previous_wave_state = states.get(symbol)
             wave_result = wave_classifier(
                 symbol,
                 analysis,
-                states.get(symbol),
+                previous_wave_state,
                 now=timestamp,
             )
-            states[symbol] = wave_result["state"]
+            next_wave_state = dict(wave_result["state"] or {})
             if wave_result.get("alert"):
                 alerts.append({
                     "symbol": symbol,
                     "type": wave_result["alert"].get("type"),
                     "message": wave_result["alert"].get("message"),
                 })
+            else:
+                # A strategy candidate is useful as an informational Bale alert
+                # even when the wave classifier's start/update cooldown suppresses
+                # its own message. This never grants entry approval.
+                setup_stage = str((analysis.get("setup") or {}).get("stage") or "")
+                explosive_stage = str((analysis.get("explosive_opportunity") or {}).get("stage") or "")
+                candidate = setup_stage == "momentum_alert" or explosive_stage == "explosive_entry_candidate"
+                last_candidate_alert = int(next_wave_state.get("last_candidate_alert_time") or 0)
+                if candidate and timestamp - last_candidate_alert >= 10800:
+                    fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
+                    windows = fast.get("windows") or {}
+                    short_text = " | ".join(
+                        f"{key} {float(windows[key]):+.2f}٪"
+                        for key in ("5m", "10m", "15m", "30m", "60m")
+                        if windows.get(key) is not None
+                    )
+                    alerts.append({
+                        "symbol": symbol,
+                        "type": "entry_candidate_watch",
+                        "message": (
+                            f"هشدار بررسی فرصت — ارز: {symbol}\\n"
+                            f"وضعیت ساختار: {setup_stage or 'نامشخص'} | "
+                            f"موتور انفجاری: {explosive_stage or 'نامشخص'}\\n"
+                            f"{short_text}\\n"
+                            "این فقط هشدار بررسی است؛ تأیید خرید نیست و ممکن است به‌دلیل "
+                            "ریسک، نقدشوندگی یا محدودیت تعداد موقعیت‌ها معامله‌ای انجام نشود."
+                        ),
+                    })
+                    next_wave_state["last_candidate_alert_time"] = timestamp
+            states[symbol] = next_wave_state
             results.append({
                 "symbol": symbol,
                 "price_toman": _decimal_text(live_price),
