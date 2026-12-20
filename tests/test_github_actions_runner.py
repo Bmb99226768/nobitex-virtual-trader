@@ -273,6 +273,29 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(calls, ["آغاز موج"])
         self.assertTrue(saved_payloads[0]["wave_states"]["AAAIRT"]["active"])
 
+    def test_open_position_valuation_reports_net_estimate_from_bid_depth(self):
+        from decimal import Decimal
+        from virtual_trader.paper_broker import PaperBroker
+        from runtime.github_actions_runner import _open_position_valuation
+
+        broker = PaperBroker(initial_cash=Decimal("5000"))
+        book = {
+            "asks": [{"price_toman": "10", "quantity": "1000"}],
+            "bids": [{"price_toman": "11", "quantity": "1000"}],
+        }
+        broker.submit_market_buy(
+            "AAAIRT", book, budget_toman="1000", fee_rate="0.0025", timestamp=1
+        )
+        result = _open_position_valuation(
+            broker,
+            {"results": [{"symbol": "AAAIRT", "order_book": book}]},
+            fee_rate=0.0025, slippage_rate=0.001,
+        )
+        self.assertEqual(len(result), 1)
+        self.assertTrue(result[0]["depth_complete"])
+        self.assertGreater(Decimal(result[0]["estimated_unrealized_net_pnl_toman"]), 0)
+        self.assertIn("estimated_unrealized_net_pnl_percent", result[0])
+
     def test_paused_runner_exits_before_state_read_scan_or_bale(self):
         calls = []
 
