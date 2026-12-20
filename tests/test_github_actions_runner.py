@@ -280,8 +280,8 @@ class RunnerTests(unittest.TestCase):
 
         broker = PaperBroker(initial_cash=Decimal("5000"))
         book = {
-            "asks": [{"price_toman": "10", "quantity": "1000"}],
-            "bids": [{"price_toman": "11", "quantity": "1000"}],
+            "asks": [{"price_toman": "11", "quantity": "1000"}],
+            "bids": [{"price_toman": "10", "quantity": "1000"}],
         }
         broker.submit_market_buy(
             "AAAIRT", book, budget_toman="1000", fee_rate="0.0025", timestamp=1
@@ -293,7 +293,7 @@ class RunnerTests(unittest.TestCase):
         )
         self.assertEqual(len(result), 1)
         self.assertTrue(result[0]["depth_complete"])
-        self.assertGreater(Decimal(result[0]["estimated_unrealized_net_pnl_toman"]), 0)
+        self.assertLess(Decimal(result[0]["estimated_unrealized_net_pnl_toman"]), 0)
         self.assertIn("estimated_unrealized_net_pnl_percent", result[0])
 
     def test_paused_runner_exits_before_state_read_scan_or_bale(self):
