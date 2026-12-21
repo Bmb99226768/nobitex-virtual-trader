@@ -179,37 +179,41 @@ def execute_paper_cycle(
         held_position = broker.positions[symbol]
         management_timeframe = "4h" if held_position.strategy == "swing" else "5m"
         atr, support, swing = _frame_values(analysis, management_timeframe)
+        # HARD STOP GUARD: evaluate the persisted stop on every successful
+        # market snapshot BEFORE ATR/trailing calculations. A missing/bad ATR
+        # or structure series must never postpone an already-crossed stop.
+        position_before = broker.positions[symbol]
+        existing_stop = position_before.stop_price
+        current_price = float(row["price_toman"])
+        if existing_stop is not None and current_price <= float(existing_stop):
+            before_quantity = position_before.quantity
+            before_entry_cost = position_before.total_entry_cost
+            before_realized_pnl = position_before.realized_pnl_accumulated
+            order = broker.submit_market_sell(
+                symbol, book, quantity=position_before.quantity,
+                fee_rate=cfg.fee_rate, timestamp=timestamp,
+            )
+            action_record = {
+                "symbol": symbol, "action": "exit_submitted",
+                "stop_price": str(existing_stop), "exit_order": order,
+                "reason": "حد ضرر قطعی عبور قیمت فعال شد؛ خروج با بهترین سفارش‌های خرید موجود اجرا شد",
+                "stop_trigger_price": current_price,
+                "stop_trigger_source": row.get("price_source", "scan_live_price"),
+                "stop_guard": "hard_stop_before_atr",
+            }
+            _attach_realized_exit_pnl(
+                action_record, broker, symbol, before_quantity,
+                before_entry_cost, before_realized_pnl,
+            )
+            actions.append(action_record)
+            continue
         if atr is None:
-            # Missing ATR must not disable an already-established hard stop.
-            # Keep the existing stop active and execute it against live bids
-            # whenever the current market price has crossed it.
-            position_before = broker.positions[symbol]
-            existing_stop = position_before.stop_price
-            current_price = float(row["price_toman"])
-            if existing_stop is not None and current_price <= float(existing_stop):
-                before_quantity = position_before.quantity
-                before_entry_cost = position_before.total_entry_cost
-                before_realized_pnl = position_before.realized_pnl_accumulated
-                order = broker.submit_market_sell(
-                    symbol, book, quantity=position_before.quantity,
-                    fee_rate=cfg.fee_rate, timestamp=timestamp,
-                )
-                action_record = {
-                    "symbol": symbol, "action": "exit_submitted",
-                    "stop_price": str(existing_stop), "exit_order": order,
-                    "reason": "حد ضرر قبلی فعال شد؛ داده ATR برای به‌روزرسانی trailing موجود نبود",
-                }
-                _attach_realized_exit_pnl(
-                    action_record, broker, symbol, before_quantity,
-                    before_entry_cost, before_realized_pnl,
-                )
-                actions.append(action_record)
-            else:
-                actions.append({
-                    "symbol": symbol, "action": "manage_skipped",
-                    "stop_price": str(existing_stop) if existing_stop is not None else None,
-                    "reason": "داده ATR یا حمایت برای به‌روزرسانی trailing معتبر نیست؛ حد ضرر قبلی حفظ شد",
-                })
+            # Preserve the resting stop when indicator data is unavailable.
+            actions.append({
+                "symbol": symbol, "action": "manage_skipped",
+                "stop_price": str(existing_stop) if existing_stop is not None else None,
+                "reason": "داده ATR یا حمایت برای trailing معتبر نیست؛ حد ضرر قطعی در چرخه بعدی همچنان بررسی می‌شود",
+            })
             continue
         try:
             position_before = broker.positions[symbol]
