@@ -120,8 +120,13 @@ def _paper_trade_messages(actions):
             qty = format_display_number(item.get("quantity"))
             price = format_display_number(item.get("average_fill_price"))
             stop = format_display_number(item.get("stop_price"))
+            engine = str(item.get("entry_engine") or item.get("strategy") or "نامشخص")
+            engine_label = "موتور انفجاری کوتاه‌مدت" if engine == "explosive" else (
+                "موتور روند ۲ تا ۵ روزه" if engine == "swing" else engine
+            )
             message = (
                 f"🟢 {side} انجام شد — {symbol}\n"
+                f"موتور ورود: {engine_label}\n"
                 f"وضعیت سفارش: {order_status}\n"
                 f"مقدار پرشده: {qty}\n"
                 f"میانگین قیمت اجرا: {price} تومان\n"
@@ -306,11 +311,14 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
 
     ordinary_stages = {}
     explosive_stages = {}
+    swing_stages = {}
     for row in scan.get("results", []):
         ordinary_stage = str((row.get("ordinary_opportunity") or {}).get("stage", "missing"))
         explosive_stage = str((row.get("explosive_opportunity") or {}).get("stage", "missing"))
         ordinary_stages[ordinary_stage] = ordinary_stages.get(ordinary_stage, 0) + 1
         explosive_stages[explosive_stage] = explosive_stages.get(explosive_stage, 0) + 1
+        swing_stage = str((row.get("swing_opportunity") or {}).get("stage", "missing"))
+        swing_stages[swing_stage] = swing_stages.get(swing_stage, 0) + 1
 
     action_by_symbol = {
         str(item.get("symbol", "")).upper(): item
@@ -321,10 +329,12 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         analysis = row.get("analysis") or {}
         ordinary = row.get("ordinary_opportunity") or {}
         explosive = row.get("explosive_opportunity") or {}
+        swing = row.get("swing_opportunity") or {}
         setup = analysis.get("setup") or {}
         fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
         if not (
             explosive.get("stage") == "explosive_entry_candidate"
+            or swing.get("stage") == "swing_entry_candidate"
             or setup.get("stage") == "momentum_alert"
             or fast.get("early_impulse") is True
         ):
@@ -338,6 +348,10 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
             "ordinary_blocks": ordinary.get("blocks") or [],
             "explosive_stage": explosive.get("stage"),
             "explosive_reasons": explosive.get("reasons") or [],
+            "swing_stage": swing.get("stage"),
+            "swing_score": swing.get("score"),
+            "swing_metrics": swing.get("metrics") or {},
+            "swing_reasons": swing.get("reasons") or [],
             "setup_stage": setup.get("stage"),
             "setup_entry_context": setup.get("entry_context") or {},
             "fast_momentum": {
@@ -365,6 +379,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "entry_diagnostics": entry_diagnostics[:12],
         "ordinary_entry_stages": ordinary_stages,
         "explosive_stages": explosive_stages,
+        "swing_stages": swing_stages,
         "state_version": saved.get("version"),
         "alerts_generated": len(scan["alerts"]),
         "alerts_sent": alert_sent,
