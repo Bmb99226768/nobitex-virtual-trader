@@ -233,6 +233,9 @@ class PaperBroker:
             self.positions.pop(symbol)
             self.closed_trades.append({
                 "symbol": symbol,
+                "strategy": position.strategy,
+                "opened_at": int(position.opened_at),
+                "average_entry_price": str(position.average_entry_price),
                 "quantity": str(position.trade_quantity),
                 "gross_proceeds_toman": str(position.gross_exit_accumulated),
                 "net_proceeds_toman": str(position.net_exit_accumulated),
