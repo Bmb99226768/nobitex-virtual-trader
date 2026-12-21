@@ -15,6 +15,7 @@ from .intraday_engine import (
     evaluate_early_setup,
 )
 from .wave import analyze_long_term_wave
+from .swing_engine import analyze_swing_entry
 
 
 def _closed_candle_rows(items):
@@ -85,6 +86,7 @@ def analyze_market_snapshot(
     candles_5m,
     candles_1h,
     candles_4h,
+    candles_1d=None,
     live_price=None,
     order_book=None,
     day_change_percent=None,
@@ -110,6 +112,9 @@ def analyze_market_snapshot(
         rows_5m, live_price=live_price
     )
     long_wave = analyze_long_term_wave(rows_1h)
+    swing_opportunity = analyze_swing_entry(
+        rows_4h, _closed_candle_rows(candles_1d), live_price=live_price
+    )
     explosive = assess_explosive_entry(rows_5m, order_book)
     if symbol is not None and live_price is not None:
         # Missing 24h change must not overwrite the engine's quiet or
@@ -150,6 +155,7 @@ def analyze_market_snapshot(
         },
         "short_wave": short_wave,
         "long_wave": long_wave,
+        "swing_opportunity": swing_opportunity,
         "explosive_momentum": explosive,
         "explosive_opportunity": explosive_opportunity,
         "setup": setup,
