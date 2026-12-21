@@ -39,9 +39,10 @@ class SwingEngineTests(unittest.TestCase):
         self.assertGreater(result["metrics"]["return_72h_percent"], 2.5)
 
     def test_rejects_late_two_day_move_like_xdpirt(self):
-        h4, daily = rising_data(step=0.012)
+        h4, daily = rising_data(step=0.024305848596)
         result = analyze_swing_entry(h4, daily, live_price=h4[-1]["close"])
         self.assertEqual(result["stage"], "late_move")
+        self.assertAlmostEqual(result["metrics"]["return_48h_percent"], 33.4, places=1)
         self.assertIn("تعقیبی", " ".join(result["reasons"]))
 
     def test_volume_progression_is_required(self):
