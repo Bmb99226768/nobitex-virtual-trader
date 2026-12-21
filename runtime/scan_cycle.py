@@ -168,8 +168,10 @@ def run_scan_cycle(
                 # its own message. This never grants entry approval.
                 setup_stage = str((analysis.get("setup") or {}).get("stage") or "")
                 explosive_stage = str((analysis.get("explosive_opportunity") or {}).get("stage") or "")
+                swing_stage = str((analysis.get("swing_opportunity") or {}).get("stage") or "")
                 candidate = (
                     setup_stage == "momentum_alert"
+                    or swing_stage == "swing_entry_candidate"
                     or (
                         explosive_stage == "explosive_entry_candidate"
                         and setup_stage != "not_ready"
@@ -193,7 +195,8 @@ def run_scan_cycle(
                         "message": (
                             f"هشدار بررسی فرصت — ارز: {symbol}\n"
                             f"وضعیت ساختار: {setup_stage or 'نامشخص'} | "
-                            f"موتور انفجاری: {explosive_stage or 'نامشخص'}\n"
+                            f"موتور انفجاری: {explosive_stage or 'نامشخص'} | "
+                            f"موتور چندروزه: {swing_stage or 'نامشخص'}\n"
                             f"{short_text}\n"
                             "این فقط هشدار بررسی است؛ تأیید خرید نیست و ممکن است به‌دلیل "
                             "ریسک، نقدشوندگی یا محدودیت تعداد موقعیت‌ها معامله‌ای انجام نشود."
