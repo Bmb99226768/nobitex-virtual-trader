@@ -55,14 +55,14 @@ def _levels(book, side):
     return [(float(x["price_toman"]), float(x["quantity"])) for x in values]
 
 
-def _recent_rows(analysis):
-    frame = ((analysis or {}).get("timeframes") or {}).get("5m") or {}
+def _recent_rows(analysis, timeframe="5m"):
+    frame = ((analysis or {}).get("timeframes") or {}).get(timeframe) or {}
     rows = frame.get("recent_candles") or []
     return [row for row in rows if isinstance(row, dict)]
 
 
-def _support_and_swing(analysis):
-    rows = _recent_rows(analysis)
+def _support_and_swing(analysis, timeframe="5m"):
+    rows = _recent_rows(analysis, timeframe)
     if len(rows) < 16:
         return None, None
     lows = [float(row["low"]) for row in rows if row.get("low") is not None]
@@ -91,15 +91,15 @@ def _enforce_minimum_initial_stop_distance(entry_price, stop_price, minimum_perc
     return min(stop, floor_stop)
 
 
-def _frame_values(analysis):
+def _frame_values(analysis, timeframe="5m"):
     frames = (analysis or {}).get("timeframes") or {}
-    five = frames.get("5m") or {}
+    five = frames.get(timeframe) or {}
     atr = five.get("atr14")
     try:
         atr = float(atr)
     except (TypeError, ValueError):
         return None, None, None
-    support, swing = _support_and_swing(analysis)
+    support, swing = _support_and_swing(analysis, timeframe)
     if atr <= 0 or support is None or swing is None:
         return None, None, None
     return atr, support, swing
@@ -176,7 +176,9 @@ def execute_paper_cycle(
         if not row:
             continue
         analysis, book = row.get("analysis") or {}, row.get("order_book") or {}
-        atr, support, swing = _frame_values(analysis)
+        held_position = broker.positions[symbol]
+        management_timeframe = "4h" if held_position.strategy == "swing" else "5m"
+        atr, support, swing = _frame_values(analysis, management_timeframe)
         if atr is None:
             # Missing ATR must not disable an already-established hard stop.
             # Keep the existing stop active and execute it against live bids
@@ -214,12 +216,21 @@ def execute_paper_cycle(
             before_quantity = position_before.quantity
             before_entry_cost = position_before.total_entry_cost
             before_realized_pnl = position_before.realized_pnl_accumulated
+            active_manager_config = manager_config
+            if held_position.strategy == "swing":
+                active_manager_config = PositionManagerConfig(
+                    initial_atr_multiple=2.5, support_buffer_atr=0.35,
+                    activation_atr=2.5, trail_atr_multiple=2.5,
+                    structure_buffer_atr=0.35,
+                    break_even_activation_r=1.5,
+                    break_even_exit_slippage_rate=cfg.exit_slippage_rate,
+                )
             result = supervise_position(
                 broker, symbol,
                 current_price=float(row["price_toman"]),
                 atr=atr, support_price=support, confirmed_swing_low=swing,
                 order_book=book, fee_rate=cfg.fee_rate, timestamp=timestamp,
-                config=manager_config,
+                config=active_manager_config,
             )
             action_record = {"symbol": symbol, "action": result["status"],
                              "stop_price": result.get("stop_price"),
@@ -268,30 +279,36 @@ def execute_paper_cycle(
             errors.append({"symbol": symbol, "stage": "position_management",
                            "error": type(exc).__name__})
 
-    # Entries are processed in scan order; one position per symbol, max three.
-    for row in rows:
+    # Rank every eligible signal from BOTH independent engines before using
+    # the shared three-position capacity. Scan order must never choose winners.
+    candidates = []
+    for index, row in enumerate(rows):
         symbol = str(row.get("symbol", "")).upper()
         if not symbol or symbol in broker.positions:
             continue
+        explosive = row.get("explosive_opportunity") or {}
+        swing = row.get("swing_opportunity") or {}
+        if explosive.get("stage") == "explosive_entry_candidate":
+            candidates.append((min(100.0, 40.0 + float(explosive.get("score") or 0) * 10.0),
+                               index, row, "explosive", cfg.explosive_max_spread_percent))
+        if swing.get("stage") == "swing_entry_candidate":
+            candidates.append((float(swing.get("score") or 0),
+                               index, row, "swing", cfg.max_spread_percent))
+    candidates.sort(key=lambda item: (-item[0], item[1], item[3]))
+    chosen_symbols = set()
+    for rank_score, _, row, entry_strategy, entry_spread_limit in candidates:
+        symbol = str(row.get("symbol", "")).upper()
+        if symbol in chosen_symbols or symbol in broker.positions:
+            continue
         if len(broker.positions) >= broker.max_positions:
             break
-        ordinary = row.get("ordinary_opportunity") or {}
-        explosive = row.get("explosive_opportunity") or {}
-        # The two entry engines are independent: a fresh explosive setup may
-        # enter without waiting for the slower 1h/4h trend engine. Both paths
-        # still pass the same risk sizing, stop, liquidity and broker controls.
-        if explosive.get("stage") == "explosive_entry_candidate":
-            entry_strategy = "explosive"
-            entry_spread_limit = cfg.explosive_max_spread_percent
-        elif ordinary.get("stage") == "entry_candidate":
-            entry_strategy = "ordinary"
-            entry_spread_limit = cfg.max_spread_percent
-        else:
-            continue
+        chosen_symbols.add(symbol)
         analysis, book = row.get("analysis") or {}, row.get("order_book") or {}
-        atr, support, _ = _frame_values(analysis)
+        timeframe = "4h" if entry_strategy == "swing" else "5m"
+        atr, support, _ = _frame_values(analysis, timeframe)
+        stop_multiple = 2.5 if entry_strategy == "swing" else cfg.stop_atr_multiple
+        support_buffer = 0.35 if entry_strategy == "swing" else cfg.support_buffer_atr
         try:
-            price = float(row["price_toman"])
             asks, bids = _levels(book, "asks"), _levels(book, "bids")
             spread = float(book.get("spread_percent"))
             if not asks or not bids or bids[0][0] >= asks[0][0]:
@@ -299,21 +316,16 @@ def execute_paper_cycle(
             if spread < 0 or spread > entry_spread_limit:
                 raise ValueError("اسپرد از سقف مجاز این موتور بیشتر است")
             if atr is None:
-                raise ValueError("داده ATR و حمایت کافی نیست")
+                raise ValueError("داده ATR و حمایت تایم‌فریم موتور کافی نیست")
             entry_reference = asks[0][0]
             stop = initial_stop(
-                entry_price=entry_reference,
-                support_price=support,
-                atr=atr,
-                atr_multiple=cfg.stop_atr_multiple,
-                support_buffer_atr=cfg.support_buffer_atr,
+                entry_price=entry_reference, support_price=support, atr=atr,
+                atr_multiple=stop_multiple, support_buffer_atr=support_buffer,
             )
             stop = _enforce_minimum_initial_stop_distance(
                 entry_reference, stop, cfg.minimum_initial_stop_distance_percent
             )
             risk_budget = float(broker.initial_cash) * cfg.risk_percent / 100.0
-            # Leave a tiny cash cushion so float rounding cannot make the
-            # broker reject a budget that was sized to the exact available cash.
             cash_available = max(
                 0.0, float(broker.cash) - max(1.0, abs(float(broker.cash)) * 1e-9)
             )
@@ -324,12 +336,9 @@ def execute_paper_cycle(
             if allocation_cap <= 0:
                 raise ValueError("وجه نقد آزاد برای خرید مجازی کافی نیست")
             sizing = calculate_position_size(
-                entry_price=entry_reference,
-                stop_price=stop,
-                risk_budget=risk_budget,
-                max_position_value=allocation_cap,
-                buy_fee_rate=cfg.fee_rate,
-                sell_fee_rate=cfg.fee_rate,
+                entry_price=entry_reference, stop_price=stop,
+                risk_budget=risk_budget, max_position_value=allocation_cap,
+                buy_fee_rate=cfg.fee_rate, sell_fee_rate=cfg.fee_rate,
                 entry_slippage_rate=cfg.entry_slippage_rate,
                 exit_slippage_rate=cfg.exit_slippage_rate,
             )
@@ -342,12 +351,10 @@ def execute_paper_cycle(
             position = broker.positions.get(symbol)
             if position is None:
                 raise ValueError("کارگزار مجازی موقعیت ایجاد نکرد")
-            # Re-anchor the initial stop to the actual simulated average fill.
             actual_stop = initial_stop(
                 entry_price=float(position.average_entry_price),
                 support_price=support, atr=atr,
-                atr_multiple=cfg.stop_atr_multiple,
-                support_buffer_atr=cfg.support_buffer_atr,
+                atr_multiple=stop_multiple, support_buffer_atr=support_buffer,
             )
             actual_stop = _enforce_minimum_initial_stop_distance(
                 float(position.average_entry_price), actual_stop,
@@ -364,43 +371,29 @@ def execute_paper_cycle(
                 "risk_budget_toman": round(risk_budget, 2),
                 "estimated_loss_toman": round(sizing.estimated_total_loss, 2),
                 "position_value_toman": round(float(sizing.notional), 2),
+                "strategy": entry_strategy, "entry_engine": entry_strategy,
+                "entry_rank_score": round(rank_score, 2),
+                "entry_timeframe": timeframe,
                 "stop_diagnostics": {
-                    "atr_5m": round(atr, 8),
-                    "support_5m": round(support, 8),
-                    "atr_stop_candidate": round(
-                        entry_reference - atr * cfg.stop_atr_multiple, 8
-                    ),
-                    "support_stop_candidate": round(
-                        support - atr * cfg.support_buffer_atr, 8
-                    ),
+                    "atr": round(atr, 8), "timeframe": timeframe,
+                    "support": round(support, 8),
+                    "atr_stop_candidate": round(entry_reference - atr * stop_multiple, 8),
+                    "support_stop_candidate": round(support - atr * support_buffer, 8),
                     "reference_stop_selected": round(stop, 8),
-                    "reference_stop_distance_toman": round(
-                        entry_reference - stop, 8
-                    ),
                     "reference_stop_distance_percent": round(
                         (entry_reference - stop) / entry_reference * 100, 6
                     ),
-                    "reference_stop_distance_atr": round(
-                        (entry_reference - stop) / atr, 6
-                    ),
                     "actual_fill_stop_price": str(position.stop_price),
-                    "actual_fill_stop_distance_toman": round(
-                        float(position.average_entry_price) - float(position.stop_price), 8
-                    ),
                     "actual_fill_stop_distance_percent": round(
                         (float(position.average_entry_price) - float(position.stop_price))
                         / float(position.average_entry_price) * 100, 6
                     ),
-                    "actual_fill_stop_distance_atr": round(
-                        (float(position.average_entry_price) - float(position.stop_price))
-                        / atr, 6
-                    ),
                 },
-                "strategy": entry_strategy,
-                "entry_engine": entry_strategy,
             })
         except Exception as exc:
             errors.append({"symbol": symbol, "stage": "entry",
+                           "entry_engine": entry_strategy,
+                           "rank_score": round(rank_score, 2),
                            "error": type(exc).__name__,
                            "reason": str(exc)[:180]})
 
