@@ -5,7 +5,7 @@ from virtual_trader.paper_broker import PaperBroker
 from virtual_trader.paper_execution import PaperExecutionConfig, execute_paper_cycle
 
 
-def market_row(stage="entry_candidate"):
+def market_row(stage="swing_entry_candidate"):
     candles = []
     for i in range(20):
         candles.append({
@@ -21,6 +21,7 @@ def market_row(stage="entry_candidate"):
         "analysis": {
             "timeframes": {
                 "5m": {"status": "ok", "atr14": 100, "recent_candles": candles},
+                "4h": {"status": "ok", "atr14": 240, "recent_candles": candles},
             },
         },
         "order_book": {
@@ -40,6 +41,9 @@ class PaperExecutionTests(unittest.TestCase):
         )
         self.assertEqual(len(broker.positions), 1)
         self.assertEqual(report["paper_orders_executed"], 1)
+        self.assertEqual(broker.positions["AAAIRT"].strategy, "swing")
+        self.assertEqual(report["actions"][0]["entry_engine"], "swing")
+        self.assertEqual(report["actions"][0]["entry_timeframe"], "4h")
         self.assertEqual(report["risk_budget_per_trade_toman"], "100000.0")
         position = broker.positions["AAAIRT"]
         self.assertIsNotNone(position.stop_price)
@@ -183,6 +187,18 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertEqual(len(broker.positions), 0)
         self.assertEqual(report["errors"][0]["stage"], "entry")
         self.assertIn("اسپرد", report["errors"][0]["reason"])
+
+    def test_global_ranking_selects_best_three_not_scan_order(self):
+        broker = PaperBroker()
+        rows = []
+        for symbol, score in (("AAAIRT", 65), ("BBBIRT", 95), ("CCCIRT", 80), ("DDDIRT", 70)):
+            row = market_row()
+            row["symbol"] = symbol
+            row["swing_opportunity"]["score"] = score
+            rows.append(row)
+        report = execute_paper_cycle(broker, {"results": rows}, timestamp=10)
+        self.assertEqual(set(broker.positions), {"BBBIRT", "CCCIRT", "DDDIRT"})
+        self.assertEqual(report["paper_orders_executed"], 3)
 
     def test_never_exceeds_three_open_positions(self):
         broker = PaperBroker(max_positions=3)
