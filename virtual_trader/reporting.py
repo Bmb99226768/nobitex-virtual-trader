@@ -34,8 +34,12 @@ def build_five_day_report(*, initial_capital, closed_trades, open_positions,
         partial_pnl = _d(pos.get("realized_pnl_accumulated_toman"))
         unrealized += pnl
         partial_realized += partial_pnl
+        strategy = str(pos.get("strategy") or "legacy")
+        engine_label = "موتور انفجاری" if strategy == "explosive" else (
+            "موتور روند چندروزه" if strategy == "swing" else "قدیمی/نامشخص"
+        )
         open_lines.append(
-            f"- {pos.get('symbol')}: مقدار {qty}، قیمت مرجع {mark:,.2f}، "
+            f"- {pos.get('symbol')} ({engine_label}): مقدار {qty}، قیمت مرجع {mark:,.2f}، "
             f"سود/زیان تحقق‌نیافته {pnl:,.0f} تومان، "
             f"تحقق‌یافته از خروج پله‌ای {partial_pnl:,.0f} تومان"
         )
@@ -59,6 +63,25 @@ def build_five_day_report(*, initial_capital, closed_trades, open_positions,
     timestamp = int(as_of if as_of is not None else datetime.now(timezone.utc).timestamp())
     heading = datetime.fromtimestamp(timestamp, timezone.utc).strftime("%Y-%m-%d")
     rejected = list(rejected_opportunities or [])
+    groups = {}
+    for trade in trades:
+        strategy = str(trade.get("strategy") or "legacy")
+        group = groups.setdefault(strategy, {"count": 0, "wins": 0, "pnl": Decimal("0")})
+        pnl = _d(trade.get("realized_pnl_toman"))
+        group["count"] += 1
+        group["wins"] += int(pnl > 0)
+        group["pnl"] += pnl
+    engine_labels = {
+        "explosive": "موتور انفجاری کوتاه‌مدت",
+        "swing": "موتور روند ۲ تا ۵ روزه",
+        "ordinary": "معاملات قدیمی (پیش از تفکیک موتورها)",
+        "legacy": "معاملات بدون برچسب موتور",
+    }
+    engine_lines = [
+        f"- {engine_labels.get(key, key)}: {value['count']} معامله، "
+        f"{value['wins']} برد، سود/زیان خالص {value['pnl']:,.0f} تومان"
+        for key, value in sorted(groups.items())
+    ]
     lines = [
         f"گزارش پنج‌روزه معامله‌گر مجازی نوبیتکس — {heading}",
         "━━━━━━━━━━━━━━━━━━",
@@ -72,6 +95,8 @@ def build_five_day_report(*, initial_capital, closed_trades, open_positions,
         f"میانگین زیان معامله بازنده: {average_loss:,.0f} تومان",
         f"بهترین معامله: {best:,.0f} تومان | بدترین معامله: {worst:,.0f} تومان",
         f"بیشترین افت سرمایه ثبت‌شده: {max_drawdown:.2f}٪",
+        "عملکرد تفکیکی موتورها:",
+        *(engine_lines or ["- هنوز معامله بسته‌شده‌ای برای سنجش موتور‌ها وجود ندارد"]),
         f"موجودی نقد مجازی: {cash_value:,.0f} تومان",
         f"سود/زیان تحقق‌نیافته موقعیت‌های باز: {unrealized:,.0f} تومان",
         "موقعیت‌های باز:",
