@@ -16,6 +16,19 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("سود/زیان تحقق‌نیافته موقعیت‌های باز: 50,000 تومان", report)
         self.assertIn("بیشترین افت سرمایه ثبت‌شده: 4.00٪", report)
 
+    def test_engine_performance_is_reported_separately(self):
+        report = build_five_day_report(
+            initial_capital=5000000, cash=4900000,
+            closed_trades=[
+                {"strategy": "explosive", "realized_pnl_toman": "25000"},
+                {"strategy": "explosive", "realized_pnl_toman": "-5000"},
+                {"strategy": "swing", "realized_pnl_toman": "40000"},
+            ],
+            open_positions=[], as_of=1796900000,
+        )
+        self.assertIn("موتور انفجاری کوتاه‌مدت: 2 معامله، 1 برد، سود/زیان خالص 20,000 تومان", report)
+        self.assertIn("موتور روند ۲ تا ۵ روزه: 1 معامله، 1 برد، سود/زیان خالص 40,000 تومان", report)
+
     def test_empty_period_is_reported_without_division_error(self):
         report = build_five_day_report(
             initial_capital=5000000, cash=5000000, closed_trades=[],
