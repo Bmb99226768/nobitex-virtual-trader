@@ -209,7 +209,7 @@ class RunnerTests(unittest.TestCase):
                     "buy_pressure_proxy": 0.62,
                 }},
                 "explosive_opportunity": {"stage": "watch"},
-                "swing_opportunity": {"stage": "swing_entry_candidate", "score": 82},
+                "swing_opportunity": {"stage": "swing_entry_candidate", "score": 82, "entry_authorized": True},
             }
 
         state = {
