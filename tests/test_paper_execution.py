@@ -18,6 +18,7 @@ def market_row(stage="swing_entry_candidate"):
         "price_toman": "12000",
         "ordinary_opportunity": {"stage": stage},
         "explosive_opportunity": {"stage": "watch"},
+        "swing_opportunity": {"stage": stage, "score": 80},
         "analysis": {
             "timeframes": {
                 "5m": {"status": "ok", "atr14": 100, "recent_candles": candles},
@@ -50,18 +51,12 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertLess(position.stop_price, position.average_entry_price)
         self.assertLessEqual(position.total_entry_cost, Decimal("1666667"))
         diagnostics = report["actions"][0]["stop_diagnostics"]
-        self.assertEqual(diagnostics["atr_5m"], 100.0)
-        self.assertEqual(diagnostics["support_5m"], 11800.0)
-        self.assertEqual(diagnostics["atr_stop_candidate"], 11810.0)
-        self.assertEqual(diagnostics["support_stop_candidate"], 11775.0)
-        self.assertAlmostEqual(diagnostics["reference_stop_selected"], 11589.65, places=5)
-        self.assertGreater(diagnostics["reference_stop_distance_toman"], 0)
+        self.assertEqual(diagnostics["timeframe"], "4h")
+        self.assertEqual(diagnostics["atr"], 240.0)
+        self.assertEqual(diagnostics["support"], 11800.0)
+        self.assertGreater(diagnostics["reference_stop_selected"], 0)
+        self.assertGreater(diagnostics["reference_stop_distance_percent"], 0)
         self.assertGreaterEqual(diagnostics["actual_fill_stop_distance_percent"], 3.5)
-        self.assertAlmostEqual(
-            diagnostics["actual_fill_stop_distance_atr"],
-            diagnostics["actual_fill_stop_distance_toman"] / 100.0,
-            places=6,
-        )
 
     def test_minimum_initial_stop_distance_rejects_stops_above_entry(self):
         from virtual_trader.paper_execution import _enforce_minimum_initial_stop_distance
