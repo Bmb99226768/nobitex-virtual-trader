@@ -174,6 +174,17 @@ def execute_paper_cycle(
     for symbol in list(broker.positions):
         row = by_symbol.get(symbol)
         if not row:
+            failed = next((item for item in (scan_result.get("failures") or [])
+                           if str(item.get("symbol", "")).upper() == symbol), None)
+            reason = ("اسکن نماد ناموفق بود: " + str(failed.get("error_type", "unknown"))
+                      if failed else "نماد در نتایج این چرخه وجود ندارد؛ حد ضرر بدون قیمت و دفتر سفارش تازه قابل اجرا نیست")
+            errors.append({"symbol": symbol, "stage": "position_monitoring",
+                           "error": "market_snapshot_unavailable",
+                           "reason": reason})
+            actions.append({"symbol": symbol, "action": "monitoring_unavailable",
+                            "stop_price": str(broker.positions[symbol].stop_price)
+                            if broker.positions[symbol].stop_price is not None else None,
+                            "reason": reason})
             continue
         analysis, book = row.get("analysis") or {}, row.get("order_book") or {}
         held_position = broker.positions[symbol]
@@ -292,10 +303,14 @@ def execute_paper_cycle(
             continue
         explosive = row.get("explosive_opportunity") or {}
         swing = row.get("swing_opportunity") or {}
-        if explosive.get("stage") == "explosive_entry_candidate":
+        if (explosive.get("stage") == "explosive_entry_candidate"
+                and explosive.get("entry_authorized") is True
+                and (row.get("analysis") or {}).get("status") == "ok"):
             candidates.append((min(100.0, 40.0 + float(explosive.get("score") or 0) * 10.0),
                                index, row, "explosive", cfg.explosive_max_spread_percent))
-        if swing.get("stage") == "swing_entry_candidate":
+        if (swing.get("stage") == "swing_entry_candidate"
+                and swing.get("entry_authorized") is True
+                and (row.get("analysis") or {}).get("status") == "ok"):
             candidates.append((float(swing.get("score") or 0),
                                index, row, "swing", cfg.max_spread_percent))
     candidates.sort(key=lambda item: (-item[0], item[1], item[3]))
