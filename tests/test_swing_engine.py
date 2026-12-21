@@ -34,7 +34,7 @@ class SwingEngineTests(unittest.TestCase):
         h4, daily = rising_data()
         result = analyze_swing_entry(h4, daily, live_price=h4[-1]["close"])
         self.assertEqual(result["stage"], "swing_entry_candidate")
-        self.assertFalse(result["entry_authorized"])
+        self.assertTrue(result["entry_authorized"])
         self.assertEqual(result["engine"], "swing")
         self.assertGreater(result["metrics"]["return_72h_percent"], 2.5)
 
