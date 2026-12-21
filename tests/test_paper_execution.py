@@ -102,6 +102,8 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertNotIn("AAAIRT", broker.positions)
         self.assertEqual(report["paper_orders_executed"], 1)
         self.assertEqual(report["actions"][0]["action"], "exit_submitted")
+        self.assertEqual(report["actions"][0]["stop_guard"], "hard_stop_before_atr")
+        self.assertEqual(report["actions"][0]["stop_trigger_price"], 90.0)
         self.assertLess(float(report["actions"][0]["realized_pnl_toman"]), 0)
         self.assertLess(float(report["actions"][0]["realized_pnl_percent"]), 0)
         self.assertGreater(float(report["actions"][0]["exit_fees_toman"]), 0)
