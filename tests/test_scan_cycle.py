@@ -182,6 +182,26 @@ class ScanCycleTests(unittest.TestCase):
         )
         self.assertEqual(second["alerts"], [])
 
+    def test_not_ready_explosive_candidate_does_not_emit_candidate_watch_alert(self):
+        client = FakeClient()
+
+        def not_ready_analysis(**kwargs):
+            return {
+                "status": "ok",
+                "timeframes": {"5m": {"close": 12000}},
+                "setup": {"stage": "not_ready"},
+                "explosive_opportunity": {"stage": "explosive_entry_candidate"},
+                "short_wave": {"fast_momentum": {
+                    "windows": {"5m": 0.14, "10m": 0.14, "15m": 0.05},
+                }},
+            }
+
+        result = run_scan_cycle(
+            client, now=12000, request_delay_seconds=0,
+            analysis_fn=not_ready_analysis, wave_classifier=fake_wave,
+        )
+        self.assertEqual(result["alerts"], [])
+
     def test_rejects_invalid_batch_and_delay(self):
         client = FakeClient()
         with self.assertRaises(ValueError):
