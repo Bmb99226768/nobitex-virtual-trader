@@ -182,6 +182,30 @@ class ScanCycleTests(unittest.TestCase):
         )
         self.assertEqual(second["alerts"], [])
 
+    def test_independent_swing_candidate_emits_watch_alert(self):
+        client = FakeClient()
+
+        def swing_analysis(**kwargs):
+            return {
+                "status": "ok",
+                "timeframes": {"5m": {"close": 12000}},
+                "setup": {"stage": "watch"},
+                "explosive_opportunity": {"stage": "watch"},
+                "swing_opportunity": {
+                    "stage": "swing_entry_candidate",
+                    "score": 82,
+                    "metrics": {"return_72h_percent": 6.2},
+                },
+            }
+
+        result = run_scan_cycle(
+            client, now=11500, request_delay_seconds=0,
+            analysis_fn=swing_analysis, wave_classifier=fake_wave,
+        )
+        self.assertEqual(len(result["alerts"]), 3)
+        self.assertTrue(all(x["type"] == "entry_candidate_watch" for x in result["alerts"]))
+        self.assertIn("موتور چندروزه: swing_entry_candidate", result["alerts"][0]["message"])
+
     def test_not_ready_explosive_candidate_does_not_emit_candidate_watch_alert(self):
         client = FakeClient()
 
