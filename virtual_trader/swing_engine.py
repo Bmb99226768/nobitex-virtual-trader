@@ -117,7 +117,7 @@ def analyze_swing_entry(candles_4h, candles_1d, live_price=None):
     score = confirmations * 12 + min(max(ret["72h"], 0), 12) * 1.2
     base["score"] = round(score, 2)
     if all((trend, progress, volume_ok, not_extended, recent_recovery, daily_context)):
-        return {**base, "stage": "swing_entry_candidate", "metrics": metrics,
+        return {**base, "stage": "swing_entry_candidate", "entry_authorized": True, "metrics": metrics,
                 "reasons": [
                     "ساختار ۴ساعته صعودی و کف‌ها/سقف‌ها رو به بهبودند",
                     "رشد در بازه ۲ تا ۵ روزه هنوز از محدوده تعقیب دیرهنگام عبور نکرده",
