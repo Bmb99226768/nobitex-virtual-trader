@@ -160,7 +160,13 @@ def run_scan_cycle(
                 # its own message. This never grants entry approval.
                 setup_stage = str((analysis.get("setup") or {}).get("stage") or "")
                 explosive_stage = str((analysis.get("explosive_opportunity") or {}).get("stage") or "")
-                candidate = setup_stage == "momentum_alert" or explosive_stage == "explosive_entry_candidate"
+                candidate = (
+                    setup_stage == "momentum_alert"
+                    or (
+                        explosive_stage == "explosive_entry_candidate"
+                        and setup_stage != "not_ready"
+                    )
+                )
                 last_candidate_alert = next_wave_state.get("last_candidate_alert_time")
                 if candidate and (
                     last_candidate_alert is None
