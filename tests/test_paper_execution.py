@@ -143,6 +143,33 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertEqual(report["actions"][0]["action"], "exit_submitted")
         self.assertLess(float(report["actions"][0]["realized_pnl_toman"]), 0)
 
+
+    def test_candidate_without_explicit_engine_authorization_never_enters(self):
+        broker = PaperBroker()
+        row = market_row("watch")
+        row["swing_opportunity"]["entry_authorized"] = False
+        report = execute_paper_cycle(broker, {"results": [row]}, timestamp=10)
+        self.assertEqual(report["paper_orders_executed"], 0)
+        self.assertEqual(len(broker.positions), 0)
+
+    def test_open_position_missing_from_scan_is_reported_not_silently_skipped(self):
+        broker = PaperBroker()
+        entry_book = {
+            "bids": [{"price_toman": "11990", "quantity": "10000"}],
+            "asks": [{"price_toman": "12010", "quantity": "10000"}],
+        }
+        broker.submit_market_buy("AAAIRT", entry_book, budget_toman=500000,
+                                 fee_rate=0.001, timestamp=1)
+        broker.positions["AAAIRT"].stop_price = Decimal("10000")
+        report = execute_paper_cycle(
+            broker, {"results": [], "failures": [{"symbol": "AAAIRT", "error_type": "Timeout"}]},
+            timestamp=2,
+        )
+        self.assertIn("AAAIRT", broker.positions)
+        self.assertEqual(report["actions"][0]["action"], "monitoring_unavailable")
+        self.assertEqual(report["errors"][0]["stage"], "position_monitoring")
+        self.assertEqual(report["errors"][0]["error"], "market_snapshot_unavailable")
+
     def test_watch_candidate_never_opens_a_position(self):
         broker = PaperBroker()
         report = execute_paper_cycle(
@@ -157,7 +184,7 @@ class PaperExecutionTests(unittest.TestCase):
         row["explosive_opportunity"] = {
             "stage": "explosive_entry_candidate",
             "score": 5,
-            "entry_authorized": False,
+            "entry_authorized": True,
         }
         report = execute_paper_cycle(
             broker, {"results": [row]}, timestamp=10,
@@ -174,7 +201,7 @@ class PaperExecutionTests(unittest.TestCase):
         row["explosive_opportunity"] = {
             "stage": "explosive_entry_candidate",
             "score": 5,
-            "entry_authorized": False,
+            "entry_authorized": True,
         }
         row["order_book"]["spread_percent"] = 1.5
         report = execute_paper_cycle(
