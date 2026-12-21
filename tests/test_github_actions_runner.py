@@ -197,9 +197,11 @@ class RunnerTests(unittest.TestCase):
                 "ema20": 12010, "ema50": 11950,
             }
             other = {"status": "ok", "market_structure": up}
+            four_hour = {"status": "ok", "atr14": 240, "recent_candles": candles,
+                         "market_structure": up}
             return {
                 "status": "ok",
-                "timeframes": {"5m": five, "15m": other, "1h": other, "4h": other},
+                "timeframes": {"5m": five, "15m": other, "1h": other, "4h": four_hour},
                 "setup": {"stage": "buy_confirmed"},
                 "short_wave": {"fast_momentum": {
                     "volume_demand_confirmed": True,
@@ -207,6 +209,7 @@ class RunnerTests(unittest.TestCase):
                     "buy_pressure_proxy": 0.62,
                 }},
                 "explosive_opportunity": {"stage": "watch"},
+                "swing_opportunity": {"stage": "swing_entry_candidate", "score": 82},
             }
 
         state = {
