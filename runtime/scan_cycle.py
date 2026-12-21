@@ -114,6 +114,13 @@ def run_scan_cycle(
             candles_5m = request(client.get_candles, symbol, "5", count=250)
             candles_1h = request(client.get_candles, symbol, "60", count=100)
             candles_4h = request(client.get_candles, symbol, "240", count=100)
+            try:
+                candles_1d = request(client.get_candles, symbol, "D", count=10)
+            except Exception as daily_error:
+                # Daily data is required only by the independent swing engine;
+                # its outage must not suppress the intraday/explosive analysis.
+                candles_1d = ()
+                print(f"SWING_DAILY_DATA_UNAVAILABLE {symbol} {type(daily_error).__name__}", flush=True)
             book = request(client.get_order_book, symbol)
             # Market stats are fetched once before the full scan and can be many
             # minutes old by the time a late symbol is processed. Prefer the
@@ -127,6 +134,7 @@ def run_scan_cycle(
                 candles_5m=candles_5m,
                 candles_1h=candles_1h,
                 candles_4h=candles_4h,
+                candles_1d=candles_1d,
                 live_price=live_price,
                 order_book=book,
                 day_change_percent=market.day_change_percent,
@@ -201,6 +209,7 @@ def run_scan_cycle(
                 "analysis_status": analysis.get("status"),
                 "ordinary_opportunity": ordinary,
                 "explosive_opportunity": analysis.get("explosive_opportunity", {}),
+                "swing_opportunity": analysis.get("swing_opportunity", {}),
                 "wave_state": states[symbol],
                 "analysis": analysis,
                 # Keep the exact public snapshot for paper fills and exits.
