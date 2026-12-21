@@ -134,6 +134,17 @@ def _paper_trade_messages(actions):
                 "این معامله کاملاً مجازی است؛ هیچ سفارش واقعی در نوبیتکس ثبت نشده است."
             )
             messages.append({"symbol": symbol, "message": message})
+        elif action == "monitoring_unavailable":
+            stop = format_display_number(item.get("stop_price"))
+            reason = str(item.get("reason") or "داده تازه بازار در دسترس نیست")
+            message = (
+                f"⚠️ هشدار نظارت بر موقعیت — {symbol}\n"
+                "در این چرخه قیمت و دفتر سفارش تازه دریافت نشد؛ خروج یا تغییر حد ضرر انجام نشده است.\n"
+                f"حد ضرر ثبت‌شده: {stop} تومان\n"
+                f"علت: {reason}\n"
+                "وضعیت معامله همچنان مجازی است."
+            )
+            messages.append({"symbol": symbol, "message": message})
         elif action == "exit_submitted":
             order = item.get("exit_order") or {}
             filled = order.get("filled_quantity")
