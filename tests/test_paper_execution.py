@@ -18,8 +18,10 @@ def market_row(stage="swing_entry_candidate"):
         "price_toman": "12000",
         "ordinary_opportunity": {"stage": stage},
         "explosive_opportunity": {"stage": "watch"},
-        "swing_opportunity": {"stage": stage, "score": 80},
+        "swing_opportunity": {"stage": stage, "score": 80,
+                              "entry_authorized": stage == "swing_entry_candidate"},
         "analysis": {
+            "status": "ok",
             "timeframes": {
                 "5m": {"status": "ok", "atr14": 100, "recent_candles": candles},
                 "4h": {"status": "ok", "atr14": 240, "recent_candles": candles},
