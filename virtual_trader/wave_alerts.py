@@ -159,10 +159,11 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
     notified = set(int(x) for x in (prior.get("notified_return_milestones") or []))
     # Track progress from the original detection price, not from each scan's
     # moving baseline. Milestones are one-shot per wave.
-    reached = next((level for level in (25, 15, 10, 6, 3)
-                    if start_return >= level and level not in notified), None)
+    reached_levels = [level for level in (3, 6, 10, 15, 25)
+                      if start_return >= level and level not in notified]
+    reached = max(reached_levels) if reached_levels else None
     if reached is not None and elapsed >= 60:
-        notified.add(reached)
+        notified.update(level for level in (3, 6, 10, 15, 25) if level <= reached)
         alert = {
             "type": "wave_progress",
             "message": (
