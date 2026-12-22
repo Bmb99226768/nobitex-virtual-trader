@@ -42,6 +42,15 @@ class ExplosiveEntryTests(unittest.TestCase):
         self.assertTrue(result["volume_demand_confirmed"])
         self.assertFalse(result["entry_authorized"])
 
+    def test_fresh_live_price_can_confirm_breakout_before_candle_closes(self):
+        rows = candles()
+        prior_high = max(row["high"] for row in rows[-13:-1])
+        live_price = prior_high * 1.01
+        result = assess_explosive_entry(rows, book(), current_price=live_price)
+        self.assertTrue(result["breakout"])
+        self.assertGreater(result["live_change_from_last_close_percent"], 0)
+        self.assertAlmostEqual(result["live_price"], live_price, places=6)
+
     def test_records_two_to_three_percent_short_burst_without_making_it_mandatory(self):
         rows = candles()
         rows[-1]["close"] = rows[-1]["open"] * 1.025
