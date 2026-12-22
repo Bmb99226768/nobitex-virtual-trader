@@ -155,21 +155,57 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
 
     peak = max(int(prior.get("peak_score") or last_score), score)
     elapsed = now - last_alert_time
-    if score >= last_score + 2 and elapsed >= update_cooldown_seconds:
+    start_return = ((price / start_price) - 1.0) * 100.0 if start_price else 0.0
+    notified = set(int(x) for x in (prior.get("notified_return_milestones") or []))
+    # Track progress from the original detection price, not from each scan's
+    # moving baseline. Milestones are one-shot per wave.
+    reached = next((level for level in (25, 15, 10, 6, 3)
+                    if start_return >= level and level not in notified), None)
+    if reached is not None and elapsed >= 60:
+        notified.add(reached)
+        alert = {
+            "type": "wave_progress",
+            "message": (
+                f"ادامه جهش صعودی — ارز: {symbol}\n"
+                f"قیمت تشخیص اولیه: {start_price:,.2f} تومان\n"
+                f"قیمت فعلی: {price:,.2f} تومان | رشد از زمان تشخیص: {start_return:+.2f}٪\n"
+                f"موج از آستانه رشد {reached}٪ عبور کرد. این پیام تأیید خرید نیست."
+            ),
+        }
+        state = {**prior, "last_alert_time": now, "last_score": score,
+                 "peak_score": peak, "last_stage": f"progress_{reached}",
+                 "last_price": price, "notified_return_milestones": sorted(notified)}
+    elif (elapsed >= min(update_cooldown_seconds, 600)
+          and start_return >= 2.0 and price >= _number(prior.get("last_price") or start_price)):
+        alert = {
+            "type": "wave_periodic_update",
+            "message": (
+                f"گزارش ادامه موج صعودی — ارز: {symbol}\n"
+                f"قیمت شروع رصد: {start_price:,.2f} تومان | قیمت فعلی: {price:,.2f} تومان\n"
+                f"تغییر از زمان تشخیص: {start_return:+.2f}٪\n"
+                "موج همچنان تحت پایش است؛ ورود معاملاتی جداگانه ارزیابی می‌شود."
+            ),
+        }
+        state = {**prior, "last_alert_time": now, "last_score": score,
+                 "peak_score": peak, "last_stage": "periodic_update",
+                 "last_price": price, "notified_return_milestones": sorted(notified)}
+    elif score >= last_score + 2 and elapsed >= update_cooldown_seconds:
         alert = {
             "type": "wave_strengthening",
             "message": f"تقویت روند صعودی — ارز: {symbol}\nقدرت نشانه‌های حرکتی افزایش یافته است؛ بررسی ورود جداگانه انجام می‌شود."
         }
         state = {**prior, "last_alert_time": now, "last_score": score,
-                 "peak_score": peak, "last_stage": "strengthening", "last_price": price}
+                 "peak_score": peak, "last_stage": "strengthening", "last_price": price,
+                 "notified_return_milestones": sorted(notified)}
     elif (score <= max(0, peak - 2) and elapsed >= update_cooldown_seconds
           and (h1 is None or h1 < 0)):
-        # Record weakening internally without sending a bearish notification.
         state = {**prior, "last_alert_time": now, "last_score": score,
-                 "peak_score": peak, "last_stage": "weakening", "last_price": price}
+                 "peak_score": peak, "last_stage": "weakening", "last_price": price,
+                 "notified_return_milestones": sorted(notified)}
     else:
         state = {**prior, "last_score": max(last_score, score),
-                 "peak_score": peak, "last_price": price}
+                 "peak_score": peak, "last_price": price,
+                 "notified_return_milestones": sorted(notified)}
 
     if setup == "buy_confirmed" and state.get("last_stage") != "entry_candidate":
         alert = {
