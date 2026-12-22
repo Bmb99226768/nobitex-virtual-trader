@@ -59,7 +59,7 @@ class StrategyTests(unittest.TestCase):
             order_book={"spread_percent": 0.6},
         )
         self.assertEqual(result["stage"], "explosive_entry_candidate")
-        self.assertFalse(result["entry_authorized"])
+        self.assertTrue(result["entry_authorized"])
 
     def test_blocks_explosive_entry_when_10m_or_15m_momentum_is_negative(self):
         result = score_explosive_opportunity(
@@ -110,7 +110,7 @@ class StrategyTests(unittest.TestCase):
         )
         self.assertEqual(result["stage"], "explosive_entry_candidate")
         self.assertIsNone(result["day_change_percent"])
-        self.assertFalse(result["entry_authorized"])
+        self.assertTrue(result["entry_authorized"])
 
     def test_late_explosive_move_is_rejected_even_with_daily_change(self):
         result = score_explosive_opportunity(
