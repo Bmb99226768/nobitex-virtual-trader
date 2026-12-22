@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from virtual_trader.paper_broker import PaperBroker
 from virtual_trader.paper_execution import PaperExecutionConfig, execute_paper_cycle
+from virtual_trader.strategy import score_explosive_opportunity
 
 
 def market_row(stage="swing_entry_candidate"):
@@ -196,6 +197,30 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertEqual(broker.positions["AAAIRT"].strategy, "explosive")
         self.assertEqual(report["actions"][0]["entry_engine"], "explosive")
         self.assertEqual(report["risk_budget_per_trade_toman"], "100000.0")
+
+    def test_explosive_analysis_authorization_flows_into_independent_paper_entry(self):
+        broker = PaperBroker()
+        row = market_row("watch")
+        row["explosive_opportunity"] = score_explosive_opportunity(
+            symbol="AAAIRT",
+            price_toman=12000,
+            day_change_percent=8.0,
+            explosive_assessment={
+                "stage": "explosive_candidate",
+                "score": 5,
+                "returns": {"10m": 1.2, "15m": 2.0},
+            },
+            order_book={"spread_percent": 0.1},
+        )
+        report = execute_paper_cycle(
+            broker, {"results": [row]}, timestamp=11,
+            config=PaperExecutionConfig(fee_rate=0.001),
+        )
+        self.assertTrue(row["explosive_opportunity"]["entry_authorized"])
+        self.assertEqual(report["paper_orders_executed"], 1)
+        self.assertEqual(len(broker.positions), 1)
+        self.assertEqual(broker.positions["AAAIRT"].strategy, "explosive")
+        self.assertEqual(report["actions"][0]["entry_engine"], "explosive")
 
     def test_explosive_engine_keeps_its_tighter_spread_limit(self):
         broker = PaperBroker()
