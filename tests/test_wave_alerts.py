@@ -149,10 +149,10 @@ class WaveAlertTests(unittest.TestCase):
                 "corroboration": ["حجم"]}
         first = classify_wave_alert("HOMEIRT", analysis(price=900, fast=fast), now=1000)
         update = classify_wave_alert(
-            "HOMEIRT", analysis(price=930), first["state"], now=1600
+            "HOMEIRT", analysis(price=920), first["state"], now=1600
         )
         self.assertEqual(update["alert"]["type"], "wave_periodic_update")
-        self.assertIn("+3.33٪", update["alert"]["message"])
+        self.assertIn("+2.22٪", update["alert"]["message"])
 
     def test_only_irt_symbols_are_allowed(self):
         with self.assertRaises(ValueError):
