@@ -132,6 +132,28 @@ class WaveAlertTests(unittest.TestCase):
         )
         self.assertEqual(entry["alert"]["type"], "entry_candidate")
 
+    def test_wave_progress_alert_uses_original_detection_price_and_milestones(self):
+        fast = {"early_impulse": True, "windows": {"15m": 2.2},
+                "corroboration": ["حجم"]}
+        first = classify_wave_alert("HOMEIRT", analysis(price=900, fast=fast), now=1000)
+        progress = classify_wave_alert(
+            "HOMEIRT", analysis(price=1035), first["state"], now=1100
+        )
+        self.assertEqual(progress["alert"]["type"], "wave_progress")
+        self.assertIn("رشد از زمان تشخیص: +15.00٪", progress["alert"]["message"])
+        self.assertEqual(progress["state"]["start_price"], 900.0)
+        self.assertEqual(progress["state"]["notified_return_milestones"], [3, 6, 10, 15])
+
+    def test_active_wave_sends_periodic_update_after_ten_minutes(self):
+        fast = {"early_impulse": True, "windows": {"15m": 2.2},
+                "corroboration": ["حجم"]}
+        first = classify_wave_alert("HOMEIRT", analysis(price=900, fast=fast), now=1000)
+        update = classify_wave_alert(
+            "HOMEIRT", analysis(price=930), first["state"], now=1600
+        )
+        self.assertEqual(update["alert"]["type"], "wave_periodic_update")
+        self.assertIn("+3.33٪", update["alert"]["message"])
+
     def test_only_irt_symbols_are_allowed(self):
         with self.assertRaises(ValueError):
             classify_wave_alert("BTCUSDT", analysis(h1=2.6), now=1000)
