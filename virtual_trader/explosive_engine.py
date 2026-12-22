@@ -145,7 +145,24 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
     last = rows[-1]
     prior = rows[-13:-1]
     prior_high = max(x["high"] for x in prior)
-    breakout = last["close"] >= prior_high * (1 + config.breakout_buffer_percent / 100)
+    live = _num(current_price)
+    decision_price = live if live is not None and live > 0 else last["close"]
+    base["live_price"] = round(decision_price, 8)
+    base["live_change_from_last_close_percent"] = round(
+        (decision_price / last["close"] - 1) * 100, 3
+    ) if last["close"] > 0 else None
+    # Use the fresh last-trade price for breakout/extension decisions. Closed
+    # candles remain the indicator source; live price must not be ignored.
+    live_returns = {
+        f"{m}m": ((decision_price / rows[-(m // 5) - 1]["close"] - 1) * 100)
+        if len(rows) > (m // 5) and rows[-(m // 5) - 1]["close"] > 0 else None
+        for m in (5, 10, 15, 30, 60, 120, 180, 240, 300, 360)
+    }
+    base["live_returns"] = {
+        key: round(value, 3) if value is not None else None
+        for key, value in live_returns.items()
+    }
+    breakout = decision_price >= prior_high * (1 + config.breakout_buffer_percent / 100)
     baseline_volumes = [x["volume"] for x in rows[-21:-1]]
     baseline_volumes.sort()
     median_volume = baseline_volumes[len(baseline_volumes) // 2]
@@ -161,11 +178,13 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
     base["breakout"] = bool(breakout)
 
     price_impulse = any(
-        returns[f"{m}m"] is not None and returns[f"{m}m"] >= threshold
+        max(value for value in (returns[f"{m}m"], live_returns[f"{m}m"])
+            if value is not None) >= threshold
         for m, threshold in ((5, config.min_5m), (10, config.min_10m),
                              (15, config.min_15m), (30, config.min_30m),
                              (60, config.min_60m), (240, 8.0),
                              (300, 12.0), (360, 16.0))
+        if returns[f"{m}m"] is not None or live_returns[f"{m}m"] is not None
     )
     confirmations = []
     if price_impulse:
@@ -184,11 +203,11 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
     base["confirmations"] = confirmations
     base["score"] = len(confirmations)
 
-    two_hour = returns["120m"]
-    three_hour = returns["180m"]
-    four_hour = returns["240m"]
-    five_hour = returns["300m"]
-    six_hour = returns["360m"]
+    two_hour = max(v for v in (returns["120m"], live_returns["120m"]) if v is not None) if any(v is not None for v in (returns["120m"], live_returns["120m"])) else None
+    three_hour = max(v for v in (returns["180m"], live_returns["180m"]) if v is not None) if any(v is not None for v in (returns["180m"], live_returns["180m"])) else None
+    four_hour = max(v for v in (returns["240m"], live_returns["240m"]) if v is not None) if any(v is not None for v in (returns["240m"], live_returns["240m"])) else None
+    five_hour = max(v for v in (returns["300m"], live_returns["300m"]) if v is not None) if any(v is not None for v in (returns["300m"], live_returns["300m"])) else None
+    six_hour = max(v for v in (returns["360m"], live_returns["360m"]) if v is not None) if any(v is not None for v in (returns["360m"], live_returns["360m"])) else None
     overextended = (
         (two_hour is not None and two_hour >= config.max_2h_extension)
         or (three_hour is not None and three_hour >= config.max_3h_extension)
