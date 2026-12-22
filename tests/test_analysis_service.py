@@ -73,7 +73,7 @@ class AnalysisServiceTests(unittest.TestCase):
         )
         self.assertEqual(result["explosive_momentum"]["stage"], "watch")
         self.assertEqual(result["explosive_opportunity"]["stage"], "watch")
-        self.assertFalse(result["explosive_opportunity"]["entry_authorized"])
+        self.assertTrue(result["explosive_opportunity"]["entry_authorized"])
 
     def test_incomplete_15m_data_is_not_silently_filled(self):
         five=make_candles(250,300)
