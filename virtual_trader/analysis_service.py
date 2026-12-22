@@ -115,7 +115,7 @@ def analyze_market_snapshot(
     swing_opportunity = analyze_swing_entry(
         rows_4h, _closed_candle_rows(candles_1d), live_price=live_price
     )
-    explosive = assess_explosive_entry(rows_5m, order_book)
+    explosive = assess_explosive_entry(rows_5m, order_book, current_price=live_price)
     if symbol is not None and live_price is not None:
         # Missing 24h change must not overwrite the engine's quiet or
         # insufficient-data classification with a generic WATCH state.
