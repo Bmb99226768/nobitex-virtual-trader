@@ -315,12 +315,26 @@ def execute_paper_cycle(
                                index, row, "swing", cfg.max_spread_percent))
     candidates.sort(key=lambda item: (-item[0], item[1], item[3]))
     chosen_symbols = set()
+    capacity_blocked_symbols = set()
     for rank_score, _, row, entry_strategy, entry_spread_limit in candidates:
         symbol = str(row.get("symbol", "")).upper()
-        if symbol in chosen_symbols or symbol in broker.positions:
+        if (symbol in chosen_symbols or symbol in broker.positions
+                or symbol in capacity_blocked_symbols):
             continue
         if len(broker.positions) >= broker.max_positions:
-            break
+            capacity_blocked_symbols.add(symbol)
+            actions.append({
+                "symbol": symbol,
+                "action": "entry_blocked_capacity",
+                "entry_engine": entry_strategy,
+                "reason_code": "max_open_positions_reached",
+                "reason": "فرصت ورود تأیید شد، اما سقف موقعیت‌های مجاز از قبل تکمیل بود؛ خرید مجازی انجام نشد",
+                "open_position_count": len(broker.positions),
+                "max_open_positions": broker.max_positions,
+                "open_position_symbols": sorted(broker.positions.keys()),
+                "entry_rank_score": round(rank_score, 2),
+            })
+            continue
         chosen_symbols.add(symbol)
         analysis, book = row.get("analysis") or {}, row.get("order_book") or {}
         timeframe = "4h" if entry_strategy == "swing" else "5m"
@@ -421,6 +435,10 @@ def execute_paper_cycle(
         "errors": errors,
         "paper_orders_executed": len(broker.orders) - orders_before,
         "open_positions": len(broker.positions),
+        "entry_capacity_rejections": [
+            item for item in actions
+            if item.get("reason_code") == "max_open_positions_reached"
+        ],
         "risk_percent_per_trade": cfg.risk_percent,
         "risk_budget_per_trade_toman": str(
             Decimal(str(broker.initial_cash)) * Decimal(str(cfg.risk_percent)) / Decimal("100")
