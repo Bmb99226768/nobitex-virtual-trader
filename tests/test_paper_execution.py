@@ -273,5 +273,45 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertEqual(report["errors"][0]["stage"], "entry")
 
 
+    def test_capacity_full_records_reason_for_valid_explosive_candidate(self):
+        broker = PaperBroker(max_positions=3)
+        book = {
+            "bids": [{"price_toman": "11990", "quantity": "10000"}],
+            "asks": [{"price_toman": "12010", "quantity": "10000"}],
+        }
+        for symbol in ("DOGEIRT", "DOTIRT", "SUIIRT"):
+            broker.submit_market_buy(
+                symbol, book, budget_toman=500000,
+                fee_rate=0.001, timestamp=1,
+            )
+
+        row = market_row("watch")
+        row["symbol"] = "BANKIRT"
+        row["explosive_opportunity"] = {
+            "stage": "explosive_entry_candidate",
+            "score": 5,
+            "entry_authorized": True,
+        }
+        report = execute_paper_cycle(
+            broker, {"results": [row]}, timestamp=2,
+            config=PaperExecutionConfig(fee_rate=0.001),
+        )
+
+        self.assertEqual(report["paper_orders_executed"], 0)
+        self.assertEqual(set(broker.positions), {"DOGEIRT", "DOTIRT", "SUIIRT"})
+        self.assertEqual(report["open_positions"], 3)
+        self.assertEqual(len(report["entry_capacity_rejections"]), 1)
+        rejection = report["entry_capacity_rejections"][0]
+        self.assertEqual(rejection["symbol"], "BANKIRT")
+        self.assertEqual(rejection["entry_engine"], "explosive")
+        self.assertEqual(rejection["reason_code"], "max_open_positions_reached")
+        self.assertEqual(rejection["open_position_count"], 3)
+        self.assertEqual(rejection["max_open_positions"], 3)
+        self.assertEqual(
+            rejection["open_position_symbols"],
+            ["DOGEIRT", "DOTIRT", "SUIIRT"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
