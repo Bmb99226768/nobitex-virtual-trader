@@ -181,7 +181,9 @@ def score_explosive_opportunity(
             "موتور اختصاصی، شروع حرکت انفجاری را تأیید کرده است",
             "مومنتوم ۱۰ و ۱۵ دقیقه‌ای منفی نیست؛ ورود در جهت حرکت کوتاه‌مدت بررسی شده است",
             "محدودیت رشد روزانه استراتژی عادی اعمال نشد؛ تازگی موج با بازه‌های ۲ و ۳ ساعته سنجیده شده است",
-            "پیش از خرید مجازی، کنترل ریسک و شبیه‌سازی عمق دفتر سفارش الزامی است",
+            "مجوز تحلیلی ورود موتور انفجاری صادر شد؛ اجرای سفارش فقط پس از کنترل ریسک، ظرفیت پوزیشن و عمق دفتر سفارش انجام می‌شود",
         ],
-        "entry_authorized": False,
+        # This authorizes the candidate to enter the paper-execution risk gates;
+        # it is not an exchange order and does not bypass sizing/book validation.
+        "entry_authorized": True,
     }
