@@ -5,6 +5,7 @@ import {
 const TRADE_RETENTION_MS = 10 * 60 * 1000;
 const ALERT_COOLDOWN_MS = 3 * 60 * 1000;
 const POSITION_CHECK_INTERVAL_MS = 5 * 1000;
+const WATCH_RECHECK_INTERVAL_MS = 15 * 1000;
 
 function channelSymbol(channel, prefix) {
   if (typeof channel !== "string" || !channel.startsWith(prefix)) return null;
@@ -185,8 +186,12 @@ export class MarketStreamPipeline {
 
     const prior = this.lastAlert.get(symbol);
     const strongestReturn = Math.max(r60 ?? -Infinity, r180 ?? -Infinity, r300 ?? -Infinity);
-    if (prior && nowMs - prior.timestampMs < ALERT_COOLDOWN_MS &&
-        strongestReturn < prior.strongestReturn + 0.8) {
+    const lastAlertAt = prior?.lastAlertAt ?? prior?.timestampMs ?? 0;
+    const lastEvaluationAt = prior?.lastEvaluationAt ?? prior?.timestampMs ?? 0;
+    const stronger = !prior || strongestReturn >= prior.strongestReturn + 0.8;
+    const recheckDue = Boolean(prior && nowMs - lastEvaluationAt >= WATCH_RECHECK_INTERVAL_MS);
+    const cooldownExpired = !prior || nowMs - lastAlertAt >= ALERT_COOLDOWN_MS;
+    if (prior && !stronger && !recheckDue && !cooldownExpired) {
       return { type: "watch_suppressed_cooldown", symbol, stage };
     }
     const event = {
@@ -194,6 +199,7 @@ export class MarketStreamPipeline {
       stage,
       symbol,
       timestampMs: nowMs,
+      recheck: Boolean(prior && !stronger && !cooldownExpired),
       lastPriceToman: trades[trades.length - 1].priceToman,
       returnsPercent: {
         "1m": r60 === null ? null : Number(r60.toFixed(3)),
@@ -209,7 +215,11 @@ export class MarketStreamPipeline {
         : "شتاب قیمت همراه با افزایش فعالیت معاملات و غلبه نسبی خرید؛ نیازمند تأیید موتور اصلی",
     };
     this._subscribeCandidateCandle(symbol);
-    this.lastAlert.set(symbol, { timestampMs: nowMs, strongestReturn });
+    this.lastAlert.set(symbol, {
+      lastAlertAt: stronger || cooldownExpired ? nowMs : lastAlertAt,
+      strongestReturn: Math.max(prior?.strongestReturn ?? -Infinity, strongestReturn),
+      lastEvaluationAt: nowMs,
+    });
     this.counters.watchEvents += 1;
     this.onEvent(event);
     return event;
