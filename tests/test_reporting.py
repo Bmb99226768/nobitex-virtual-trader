@@ -53,5 +53,34 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("تحقق‌یافته از خروج پله‌ای 25,000 تومان", report)
 
 
+    def test_metrics_compare_average_win_and_loss_by_net_percent_and_expectancy(self):
+        metrics = build_trade_performance_metrics([
+            {"strategy": "explosive", "realized_pnl_toman": "20000",
+             "allocated_entry_cost_toman": "100000"},
+            {"strategy": "explosive", "realized_pnl_toman": "-10000",
+             "allocated_entry_cost_toman": "100000"},
+            {"strategy": "explosive", "realized_pnl_toman": "5000",
+             "allocated_entry_cost_toman": "50000"},
+        ])
+        overall = metrics["overall"]
+        self.assertEqual(overall["trades"], 3)
+        self.assertAlmostEqual(overall["average_win_toman"], 12500)
+        self.assertAlmostEqual(overall["average_loss_toman"], -10000)
+        self.assertAlmostEqual(overall["average_win_percent"], 15)
+        self.assertAlmostEqual(overall["average_loss_percent"], -10)
+        self.assertAlmostEqual(overall["payoff_ratio"], 1.25)
+        self.assertAlmostEqual(overall["break_even_win_rate_percent"], 44.444444, places=5)
+        self.assertAlmostEqual(overall["expectancy_per_trade_toman"], 5000)
+        self.assertAlmostEqual(overall["profit_factor"], 2.5)
+        self.assertIn("explosive", metrics["by_engine"])
+
+    def test_metrics_keep_unknown_engine_as_legacy_and_handle_no_losses(self):
+        metrics = build_trade_performance_metrics([
+            {"realized_pnl_toman": "100", "allocated_entry_cost_toman": "1000"},
+        ])
+        self.assertEqual(metrics["by_engine"]["legacy"]["trades"], 1)
+        self.assertEqual(metrics["overall"]["profit_factor"], "infinite")
+        self.assertIsNone(metrics["overall"]["average_loss_percent"])
+
 if __name__ == "__main__":
     unittest.main()
