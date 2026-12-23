@@ -7,7 +7,7 @@ import {
 } from "./centrifugo_protocol.js";
 
 test("decodes newline-delimited Centrifugo frames and ignores heartbeat whitespace", () => {
-  const frames = decodeCentrifugoFrames('{"id":1,"connect":{}}\n\n{"push":{"channel":"public:trades-btc-rls","pub":{"data":"{}"}}}');
+  const frames = decodeCentrifugoFrames('{"id":1,"connect":{}}\n\n{"push":{"channel":"public:trades-BTCIRT","pub":{"data":"{}"}}}');
   assert.equal(frames.length, 2);
   assert.deepEqual(connectCommand(), { id: 1, connect: {} });
 });
@@ -22,7 +22,7 @@ test("normalizes Nobitex RLS keys to internal IRT symbols and back", () => {
   assert.equal(normalizeMarketSymbol("btc-irt"), "BTCIRT");
   assert.equal(normalizeMarketSymbol("ETHIRT"), "ETHIRT");
   assert.equal(normalizeMarketSymbol("BTCUSDT"), null);
-  assert.equal(toStreamMarketKey("BTCIRT"), "btc-rls");
+  assert.equal(toStreamMarketKey("BTCIRT"), "BTCIRT");
 });
 
 test("parses market-stats-all, converts Rials to Toman, and enforces strict price bounds", () => {
@@ -61,7 +61,7 @@ test("parses public trades and OHLC candle payloads into Toman", () => {
 
 test("extracts publications and deduplicates by Centrifugo offset", () => {
   const publication = extractPublication({
-    push: { channel: "public:trades-btc-rls", pub: { offset: 10, data: '{"price":"100000"}' } },
+    push: { channel: "public:trades-BTCIRT", pub: { offset: 10, data: '{"price":"100000"}' } },
   });
   assert.equal(publication.data.price, "100000");
   const key = publicationDeduplicationKey(publication);
