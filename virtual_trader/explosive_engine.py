@@ -21,8 +21,10 @@ class ExplosiveConfig:
     min_relative_volume: float = 1.80
     min_orderbook_imbalance: float = 1.15
     max_spread_percent: float = 1.20
-    max_2h_extension: float = 20.0
-    max_3h_extension: float = 30.0
+    # Scalp engine must not chase a move that has already expanded materially.
+    max_60m_extension: float = 5.5
+    max_2h_extension: float = 10.0
+    max_3h_extension: float = 15.0
     breakout_buffer_percent: float = 0.15
     min_confirmations: int = 3
     strong_5m_impulse_percent: float = 2.0
@@ -162,6 +164,21 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
         key: round(value, 3) if value is not None else None
         for key, value in live_returns.items()
     }
+    # The explosive engine is a live scalper: closed-candle momentum or a
+    # multi-hour rise must never substitute for a fresh short-window impulse.
+    live_5m = live_returns.get("5m")
+    live_10m = live_returns.get("10m")
+    live_15m = live_returns.get("15m")
+    live_short_impulse = bool(
+        live_5m is not None and live_5m >= config.min_5m
+        and live_10m is not None and live_10m > 0
+        and live_15m is not None and live_15m > 0
+        and (
+            live_10m >= config.min_10m
+            or live_15m >= config.min_15m
+        )
+    )
+    base["live_short_impulse"] = live_short_impulse
     breakout = decision_price >= prior_high * (1 + config.breakout_buffer_percent / 100)
     baseline_volumes = [x["volume"] for x in rows[-21:-1]]
     baseline_volumes.sort()
@@ -177,15 +194,9 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
     base["relative_volume"] = round(rvol, 3) if rvol is not None else None
     base["breakout"] = bool(breakout)
 
-    price_impulse = any(
-        max(value for value in (returns[f"{m}m"], live_returns[f"{m}m"])
-            if value is not None) >= threshold
-        for m, threshold in ((5, config.min_5m), (10, config.min_10m),
-                             (15, config.min_15m), (30, config.min_30m),
-                             (60, config.min_60m), (240, 8.0),
-                             (300, 12.0), (360, 16.0))
-        if returns[f"{m}m"] is not None or live_returns[f"{m}m"] is not None
-    )
+    # Only a fresh 5m impulse corroborated by 10m or 15m live momentum can
+    # qualify. Four-to-six-hour returns are context, never an entry trigger.
+    price_impulse = live_short_impulse
     confirmations = []
     if price_impulse:
         confirmations.append("شتاب قیمت در بازه کوتاه")
@@ -208,8 +219,10 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
     four_hour = max(v for v in (returns["240m"], live_returns["240m"]) if v is not None) if any(v is not None for v in (returns["240m"], live_returns["240m"])) else None
     five_hour = max(v for v in (returns["300m"], live_returns["300m"]) if v is not None) if any(v is not None for v in (returns["300m"], live_returns["300m"])) else None
     six_hour = max(v for v in (returns["360m"], live_returns["360m"]) if v is not None) if any(v is not None for v in (returns["360m"], live_returns["360m"])) else None
+    one_hour = max(v for v in (returns["60m"], live_returns["60m"]) if v is not None) if any(v is not None for v in (returns["60m"], live_returns["60m"])) else None
     overextended = (
-        (two_hour is not None and two_hour >= config.max_2h_extension)
+        (one_hour is not None and one_hour >= config.max_60m_extension)
+        or (two_hour is not None and two_hour >= config.max_2h_extension)
         or (three_hour is not None and three_hour >= config.max_3h_extension)
         or (four_hour is not None and four_hour >= 45.0)
         or (five_hour is not None and five_hour >= 60.0)
@@ -221,7 +234,7 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
         base.update(stage="late_move", reasons=[
             "حرکت در بازه چندساعته بیش از حد گسترش یافته؛ تعقیب قیمت ممنوع"
         ])
-    elif enough and spread_ok and base["volume_demand_confirmed"]:
+    elif enough and breakout and live_short_impulse and spread_ok and base["volume_demand_confirmed"]:
         base.update(stage="explosive_candidate", reasons=[
             "شتاب قیمت، رشد پیوسته حجم، فشار خرید و تقاضای دفتر سفارش هم‌زمان بررسی شده‌اند؛ کنترل ریسک پیش از ورود لازم است"
         ])
@@ -229,6 +242,10 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
         reasons = []
         if not enough:
             reasons.append("تعداد تأییدهای مستقل برای موج انفجاری کافی نیست")
+        if not breakout:
+            reasons.append("قیمت هنوز سقف ۶۰ دقیقه اخیر را با قیمت زنده نشکسته؛ ورود تعقیبی ممنوع")
+        if not live_short_impulse:
+            reasons.append("شتاب زنده ۵ دقیقه‌ای و تأیید ۱۰/۱۵ دقیقه‌ای هم‌زمان برقرار نیست")
         if not base["volume_demand_confirmed"]:
             reasons.append("افزایش پیوسته حجم همراه با فشار خرید هنوز تأیید نشده است")
         if not spread_ok:
