@@ -113,7 +113,7 @@ def score_opportunity(*, symbol, price_toman, day_change_percent,
 
 def score_explosive_opportunity(
     *, symbol, price_toman, day_change_percent, explosive_assessment,
-    order_book, max_spread_percent=1.2,
+    order_book, timeframe_structures=None, max_spread_percent=1.2,
 ):
     """Rank a fresh explosive setup without applying the ordinary daily-chase gate.
 
@@ -147,6 +147,27 @@ def score_explosive_opportunity(
     if stage != "explosive_candidate":
         return {"stage": "watch", "reasons": ["تأییدهای موج انفجاری هنوز کامل نیست"],
                 "entry_authorized": False}
+
+    # A short burst is not enough when the 5m market structure itself has not
+    # turned bullish. This blocks counter-trend bounces from becoming buys.
+    if timeframe_structures is not None:
+        structures = {
+            key: str((timeframe_structures or {}).get(key) or "unknown").lower()
+            for key in ("5m", "15m", "1h", "4h")
+        }
+        if structures["5m"] != "uptrend":
+            return {
+                "stage": "watch", "entry_authorized": False,
+                "timeframe_structures": structures,
+                "reasons": ["ساختار واقعی ۵دقیقه هنوز صعودی نشده؛ جهش کوتاه قیمت به‌تنهایی مجوز خرید نیست"],
+            }
+        opposing = [tf for tf in ("15m", "1h", "4h") if structures[tf] == "downtrend"]
+        if opposing:
+            return {
+                "stage": "watch", "entry_authorized": False,
+                "timeframe_structures": structures,
+                "reasons": ["ساختار نزولی در تایم‌فریم " + "، ".join(opposing) + "؛ ورود انفجاری خلاف روند بالادست مسدود شد"],
+            }
 
     if isinstance(order_book, dict):
         spread = _float(order_book.get("spread_percent"))
