@@ -120,3 +120,27 @@ test("rejects stale trades and out-of-order candle updates", () => {
   }, nowMs);
   assert.equal(older.type, "ignored_out_of_order_candle");
 });
+
+
+test("emits throttled position-watch events for tracked open positions", () => {
+  const events = [];
+  const pipeline = new MarketStreamPipeline({
+    onEvent: event => events.push(event),
+    clock: () => 1_800_000_000_000,
+  });
+  pipeline.setPrioritySymbols(["AAAIRT"]);
+  const base = 1_800_000_000_000;
+  pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, base);
+  const trade = (time, price) => pipeline.handlePublication({
+    channel: "public:trades-aaa-rls",
+    data: { price: String(price * 10), time, type: "sell", volume: "1" },
+  }, time);
+  trade(base, 10000);
+  trade(base + 1000, 9990);
+  trade(base + 5000, 9980);
+  const monitored = events.filter(item => item.type === "position_watch");
+  assert.equal(monitored.length, 2);
+  assert.equal(monitored[0].stage, "position_tick");
+  assert.equal(monitored[0].entry_authorized, false);
+  assert.equal(monitored[1].timestampMs, base + 5000);
+});
