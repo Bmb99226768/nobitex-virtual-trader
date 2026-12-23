@@ -50,6 +50,8 @@ test("staging diagnostic position-watch forwards safely without authorizing entr
     assert.equal(forwarded[0].symbol, "AAAIRT");
     assert.equal(forwarded[0].entry_authorized, false);
     assert.match(forwarded[0].reason, /no open position/);
+    const stopped = await coordinator.fetch(request("/stop", { method: "POST" }));
+    assert.equal(stopped.status, 200);
   } finally {
     if (previous === undefined) delete globalThis.WebSocket;
     else globalThis.WebSocket = previous;
