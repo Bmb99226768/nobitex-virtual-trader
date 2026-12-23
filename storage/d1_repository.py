@@ -161,6 +161,7 @@ class D1PaperRepository:
             closed_trades.append({
                 "symbol": row["symbol"], "quantity": row["quantity"],
                 "strategy": row.get("strategy") or "legacy",
+                "average_entry_price": row.get("average_entry_price_toman") or "0",
                 "opened_at": int(row["opened_at"]) if row.get("opened_at") is not None else 0,
                 "gross_proceeds_toman": row["gross_proceeds_toman"],
                 "net_proceeds_toman": row["net_proceeds_toman"],
@@ -341,14 +342,14 @@ class D1PaperRepository:
                 "INSERT OR IGNORE INTO closed_trades "
                 "(symbol, quantity, gross_proceeds_toman, net_proceeds_toman, "
                 "allocated_entry_cost_toman, realized_pnl_toman, opened_at, closed_at, "
-                "exit_fees_toman, partial_exit_count, trade_key, strategy) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                "exit_fees_toman, partial_exit_count, trade_key, strategy, average_entry_price_toman) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             ).bind(
                 trade["symbol"], trade["quantity"], trade["gross_proceeds_toman"],
                 trade["net_proceeds_toman"], trade["allocated_entry_cost_toman"],
                 trade["realized_pnl_toman"], int(trade.get("opened_at") or 0), int(trade["timestamp"]),
                 trade.get("exit_fees_toman", "0"), int(trade.get("partial_exit_count", 0)), key,
-                str(trade.get("strategy") or "legacy"),
+                str(trade.get("strategy") or "legacy"), trade.get("average_entry_price", "0"),
             ))
 
         cursor_changed = False
