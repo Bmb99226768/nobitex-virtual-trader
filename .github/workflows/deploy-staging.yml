@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: nobitex-virtual-trader-staging-deploy
@@ -127,3 +128,43 @@ jobs:
 
       - name: Deploy isolated realtime sidecar
         run: npx --yes wrangler@4 deploy --config realtime/wrangler.jsonc
+
+      - name: Start and verify the isolated realtime staging stream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch="staging/independent-explosive-paper-entry"
+          before_id="$(gh run list --workflow start-staging-stream.yml --branch "$branch" --limit 1 --json databaseId --jq '.[0].databaseId // 0')"
+          gh workflow run start-staging-stream.yml --ref "$branch"
+          run_id=""
+          for attempt in $(seq 1 12); do
+            current_id="$(gh run list --workflow start-staging-stream.yml --branch "$branch" --limit 1 --json databaseId --jq '.[0].databaseId // 0')"
+            if [ "$current_id" != "0" ] && [ "$current_id" != "$before_id" ]; then
+              run_id="$current_id"
+              break
+            fi
+            sleep 5
+          done
+          if [ -z "$run_id" ]; then
+            echo "Could not observe the dispatched realtime stream startup workflow."
+            exit 1
+          fi
+          echo "Realtime stream startup workflow run: $run_id"
+          for attempt in $(seq 1 36); do
+            state="$(gh run view "$run_id" --json status,conclusion --jq '.status + ":" + (.conclusion // "")')"
+            echo "Realtime startup status: $state"
+            if [[ "$state" == completed:* ]]; then
+              if [ "$state" = "completed:success" ]; then
+                echo "Realtime staging stream startup and health verification succeeded."
+                exit 0
+              fi
+              echo "Realtime staging stream startup workflow failed."
+              gh run view "$run_id" --log-failed || true
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "Realtime staging stream startup did not complete within 3 minutes."
+          exit 1
