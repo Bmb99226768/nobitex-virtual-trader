@@ -208,7 +208,7 @@ class PaperExecutionTests(unittest.TestCase):
             explosive_assessment={
                 "stage": "explosive_candidate",
                 "score": 5,
-                "returns": {"10m": 1.2, "15m": 2.0},
+                "returns": {"5m": 0.8, "10m": 1.2, "15m": 2.0},
             },
             order_book={"spread_percent": 0.1},
         )
