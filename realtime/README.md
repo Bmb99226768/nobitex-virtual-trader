@@ -44,7 +44,7 @@ node --test realtime/*.test.js
 
 The staging deployment workflow deploys the Python Worker, the separate realtime sidecar, and starts the stream. The production config `wrangler.jsonc` does not reference this sidecar and must remain separate.
 
-A successful deployment or a connected health response proves only that the Worker started and received market snapshots. It does **not** prove that public trades are arriving, position-watch events are being emitted, or events are reaching the Python paper engine. Before treating realtime execution as operational, verify non-zero trade and position-watch counters, successful event delivery, fresh-price analysis, D1 persistence, and an end-to-end paper exit. A health snapshot with zero trade events is not an end-to-end pass.
+The startup workflow now waits for all public trade subscriptions to be acknowledged and requires at least one actual trade publication before it declares the stream healthy. A successful deployment or a connected health response alone proves only that the Worker started and received market snapshots; it does **not** prove position-watch events are being emitted or events are reaching the Python paper engine. Before treating realtime execution as operational, verify non-zero position-watch counters, successful event delivery, fresh-price analysis, D1 persistence, and an end-to-end paper exit.
 
 The staging workflow must continue to:
 1. Apply migrations only to the staging D1 database.
