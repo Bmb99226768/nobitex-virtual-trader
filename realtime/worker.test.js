@@ -80,8 +80,16 @@ test("Durable Object authenticates control, starts public stream, queues watch e
       STREAM_INTERNAL_TOKEN: "internal",
       PAPER_ENGINE: {
         async fetch(request) {
+          if (request.method === "GET") {
+            return new Response(JSON.stringify({ ok: true, open_position_symbols: [] }), {
+              status: 200, headers: { "content-type": "application/json" },
+            });
+          }
           forwarded.push(await request.json());
-          return new Response(JSON.stringify({ ok: true, processed: true, paper_orders_executed: 0 }), {
+          return new Response(JSON.stringify({
+            ok: true, processed: true, paper_orders_executed: 0,
+            open_position_symbols: ["AAAIRT"],
+          }), {
             status: 200, headers: { "content-type": "application/json" },
           });
         },
@@ -127,6 +135,15 @@ test("Durable Object authenticates control, starts public stream, queues watch e
     assert.equal(payload.events[0].delivery_status, "delivered");
     assert.equal(forwarded.length, 1);
     assert.equal(forwarded[0].entry_authorized, false);
+
+    socket.message(push("public:trades-AAAIRT", {
+      price: "100900", time: Date.now() + 5000, type: "sell", volume: "1",
+    }, 20));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(forwarded.length, 2);
+    assert.equal(forwarded[1].type, "position_watch");
+    assert.equal(forwarded[1].stage, "position_tick");
+    assert.equal(forwarded[1].entry_authorized, false);
 
     const ack = await coordinator.fetch(request("/ack", {
       method: "POST", body: { through_sequence: payload.events[0].sequence },
