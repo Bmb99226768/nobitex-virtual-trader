@@ -148,6 +148,15 @@ def score_explosive_opportunity(
         return {"stage": "watch", "reasons": ["تأییدهای موج انفجاری هنوز کامل نیست"],
                 "entry_authorized": False}
 
+    # Defense in depth: never trust a candidate that lacks a live impulse
+    # and a fresh breakout, even if an upstream scorer labels it eligible.
+    if (explosive_assessment or {}).get("breakout") is not True:
+        return {"stage": "watch", "entry_authorized": False,
+                "reasons": ["شکست زنده سقف ۶۰ دقیقه اخیر تأیید نشده؛ ورود انفجاری مسدود شد"]}
+    if (explosive_assessment or {}).get("live_short_impulse") is not True:
+        return {"stage": "watch", "entry_authorized": False,
+                "reasons": ["شتاب زنده کوتاه‌مدت تأیید نشده؛ داده کندلی قدیمی مجوز خرید نیست"]}
+
     # A short burst is not enough when the 5m market structure itself has not
     # turned bullish. This blocks counter-trend bounces from becoming buys.
     if timeframe_structures is not None:
@@ -185,14 +194,17 @@ def score_explosive_opportunity(
     assessment = explosive_assessment or {}
     closed_returns = assessment.get("returns") or {}
     live_returns = assessment.get("live_returns") or {}
-    return_5m = _float(live_returns.get("5m", closed_returns.get("5m")))
-    return_10m = _float(live_returns.get("10m", closed_returns.get("10m")))
-    return_15m = _float(live_returns.get("15m", closed_returns.get("15m")))
+    # Live returns are mandatory. Closed candles can remain positive after a
+    # reversal has already started and must not authorize a new scalp entry.
+    return_5m = _float(live_returns.get("5m"))
+    return_10m = _float(live_returns.get("10m"))
+    return_15m = _float(live_returns.get("15m"))
     if return_5m is None or return_10m is None or return_15m is None:
         return {"stage": "watch",
                 "reasons": ["بازده زنده ۵، ۱۰ و ۱۵ دقیقه‌ای برای تأیید ورود کامل نیست"],
                 "entry_authorized": False}
-    if return_5m <= 0 or return_10m < 0 or return_15m < 0:
+    if (return_5m < 0.70 or return_10m <= 0 or return_15m <= 0
+            or (return_10m < 1.10 and return_15m < 1.50)):
         return {"stage": "watch",
                 "short_window_returns": {"5m": return_5m, "10m": return_10m, "15m": return_15m},
                 "reasons": ["شتاب زنده ۵ دقیقه‌ای مثبت نیست یا مومنتوم ۱۰/۱۵ دقیقه‌ای منفی است؛ احتمال توقف موج یا شروع برگشت وجود دارد"],
