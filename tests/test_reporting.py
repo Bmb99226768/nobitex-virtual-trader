@@ -26,8 +26,8 @@ class ReportingTests(unittest.TestCase):
             ],
             open_positions=[], as_of=1796900000,
         )
-        self.assertIn("موتور انفجاری کوتاه‌مدت: 2 معامله، 1 برد، سود/زیان خالص 20,000 تومان", report)
-        self.assertIn("موتور روند ۲ تا ۵ روزه: 1 معامله، 1 برد، سود/زیان خالص 40,000 تومان", report)
+        self.assertIn("موتور انفجاری کوتاه‌مدت: 2 معامله؛ برد 1؛ باخت 1؛", report)
+        self.assertIn("موتور روند ۲ تا ۵ روزه: 1 معامله؛ برد 1؛ باخت 0؛", report)
 
     def test_empty_period_is_reported_without_division_error(self):
         report = build_five_day_report(
