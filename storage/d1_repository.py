@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from virtual_trader.paper_broker import PaperBroker
@@ -59,12 +60,25 @@ def _stable_key(value: dict) -> str:
 def _stable_trade_key(trade: dict) -> str:
     # Keep the identity independent of attribution fields added by later
     # migrations, so pre-migration closed trades remain deduplicated.
-    fields = (
-        "symbol", "quantity", "gross_proceeds_toman", "net_proceeds_toman",
-        "allocated_entry_cost_toman", "realized_pnl_toman",
-        "exit_fees_toman", "partial_exit_count", "timestamp",
-    )
-    return _stable_key({key: trade.get(key) for key in fields})
+    def decimal_text(value):
+        try:
+            number = Decimal(str(value))
+            return format(number.normalize(), "f") if number.is_finite() else "0"
+        except (InvalidOperation, TypeError, ValueError):
+            return "0"
+
+    stable = {
+        "symbol": str(trade.get("symbol") or "").upper(),
+        "quantity": decimal_text(trade.get("quantity")),
+        "gross_proceeds_toman": decimal_text(trade.get("gross_proceeds_toman")),
+        "net_proceeds_toman": decimal_text(trade.get("net_proceeds_toman")),
+        "allocated_entry_cost_toman": decimal_text(trade.get("allocated_entry_cost_toman")),
+        "realized_pnl_toman": decimal_text(trade.get("realized_pnl_toman")),
+        "exit_fees_toman": decimal_text(trade.get("exit_fees_toman")),
+        "partial_exit_count": int(trade.get("partial_exit_count") or 0),
+        "timestamp": int(trade.get("timestamp") or 0),
+    }
+    return _stable_key(stable)
 
 
 def _legacy_default(value, fallback: str) -> str:
