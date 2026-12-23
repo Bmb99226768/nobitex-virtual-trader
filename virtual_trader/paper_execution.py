@@ -55,6 +55,28 @@ def _levels(book, side):
     return [(float(x["price_toman"]), float(x["quantity"])) for x in values]
 
 
+def _sell_vwap_for_quantity(book, quantity):
+    """Return full-position executable bid VWAP; None means depth is incomplete."""
+    try:
+        remaining = Decimal(str(quantity))
+        if remaining <= 0:
+            return None
+        notional = Decimal("0")
+        for price, available in _levels(book, "bids"):
+            level_price = Decimal(str(price))
+            level_quantity = Decimal(str(available))
+            if level_price <= 0 or level_quantity <= 0:
+                return None
+            filled = min(remaining, level_quantity)
+            notional += filled * level_price
+            remaining -= filled
+            if remaining <= Decimal("0.00000001"):
+                return notional / Decimal(str(quantity))
+    except (ArithmeticError, InvalidOperation, TypeError, ValueError):
+        return None
+    return None
+
+
 def _recent_rows(analysis, timeframe="5m"):
     frame = ((analysis or {}).get("timeframes") or {}).get(timeframe) or {}
     rows = frame.get("recent_candles") or []
@@ -196,7 +218,18 @@ def execute_paper_cycle(
         position_before = broker.positions[symbol]
         existing_stop = position_before.stop_price
         current_price = float(row["price_toman"])
-        if existing_stop is not None and current_price <= float(existing_stop):
+        executable_vwap = _sell_vwap_for_quantity(book, position_before.quantity)
+        if existing_stop is not None and executable_vwap is None:
+            reason = "عمق سفارش‌های خرید برای محاسبه قیمت فروش کل موقعیت کافی یا معتبر نیست"
+            errors.append({"symbol": symbol, "stage": "position_monitoring",
+                           "error": "insufficient_executable_bid_depth", "reason": reason})
+            actions.append({
+                "symbol": symbol, "action": "monitoring_unavailable",
+                "stop_price": str(existing_stop), "last_trade_price": current_price,
+                "reason": reason,
+            })
+            continue
+        if existing_stop is not None and executable_vwap <= Decimal(str(existing_stop)):
             before_quantity = position_before.quantity
             before_entry_cost = position_before.total_entry_cost
             before_realized_pnl = position_before.realized_pnl_accumulated
@@ -207,9 +240,10 @@ def execute_paper_cycle(
             action_record = {
                 "symbol": symbol, "action": "exit_submitted",
                 "stop_price": str(existing_stop), "exit_order": order,
-                "reason": "حد ضرر قطعی عبور قیمت فعال شد؛ خروج با بهترین سفارش‌های خرید موجود اجرا شد",
-                "stop_trigger_price": current_price,
-                "stop_trigger_source": row.get("price_source", "scan_live_price"),
+                "reason": "میانگین قیمت قابل‌اجرای فروش کل موقعیت به حد ضرر رسید؛ خروج با عمق واقعی سفارش‌های خرید اجرا شد",
+                "stop_trigger_price": float(executable_vwap),
+                "stop_trigger_source": "full_position_bid_vwap",
+                "last_trade_price_at_trigger": current_price,
                 "stop_guard": "hard_stop_before_atr",
             }
             _attach_realized_exit_pnl(
