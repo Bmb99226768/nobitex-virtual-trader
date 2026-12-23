@@ -194,5 +194,21 @@ class StrategyTests(unittest.TestCase):
         self.assertFalse(result["entry_authorized"])
         self.assertIn("15m", result["reasons"][0])
 
+
+    def test_explosive_entry_is_allowed_when_microstructure_is_confirmed(self):
+        assessment = {
+            "stage": "explosive_candidate", "score": 5,
+            "returns": {"5m": 0.8, "10m": 1.2, "15m": 1.8},
+            "live_returns": {"5m": 0.8, "10m": 1.2, "15m": 1.8},
+        }
+        result = score_explosive_opportunity(
+            symbol="TESTIRT", price_toman=50000, day_change_percent=2,
+            explosive_assessment=assessment,
+            order_book={"spread_percent": 0.4},
+            timeframe_structures={"5m": "uptrend", "15m": "range", "1h": "uptrend", "4h": "range"},
+        )
+        self.assertEqual(result["stage"], "explosive_entry_candidate")
+        self.assertTrue(result["entry_authorized"])
+
 if __name__ == "__main__":
     unittest.main()
