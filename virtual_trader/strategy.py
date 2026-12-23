@@ -159,27 +159,32 @@ def score_explosive_opportunity(
     # must never buy while the latest 10m/15m price structure is already falling.
     # This prevents a brief 5m spike plus volume from authorizing an entry
     # during a broader short-term reversal.
-    returns = (explosive_assessment or {}).get("returns") or {}
-    return_10m = _float(returns.get("10m"))
-    return_15m = _float(returns.get("15m"))
-    if return_10m is None or return_15m is None:
+    # Prefer returns recalculated from the fresh last-trade price. Closed-candle
+    # returns alone can remain positive after the live impulse has already rolled over.
+    assessment = explosive_assessment or {}
+    closed_returns = assessment.get("returns") or {}
+    live_returns = assessment.get("live_returns") or {}
+    return_5m = _float(live_returns.get("5m", closed_returns.get("5m")))
+    return_10m = _float(live_returns.get("10m", closed_returns.get("10m")))
+    return_15m = _float(live_returns.get("15m", closed_returns.get("15m")))
+    if return_5m is None or return_10m is None or return_15m is None:
         return {"stage": "watch",
-                "reasons": ["بازده ۱۰ و ۱۵ دقیقه‌ای برای تأیید جهت حرکت در دسترس نیست"],
+                "reasons": ["بازده زنده ۵، ۱۰ و ۱۵ دقیقه‌ای برای تأیید ورود کامل نیست"],
                 "entry_authorized": False}
-    if return_10m < 0 or return_15m < 0:
+    if return_5m <= 0 or return_10m < 0 or return_15m < 0:
         return {"stage": "watch",
-                "short_window_returns": {"10m": return_10m, "15m": return_15m},
-                "reasons": ["مومنتوم ۱۰ یا ۱۵ دقیقه‌ای منفی است؛ ورود تا تثبیت یا بازگشت قدرت خرید متوقف شد"],
+                "short_window_returns": {"5m": return_5m, "10m": return_10m, "15m": return_15m},
+                "reasons": ["شتاب زنده ۵ دقیقه‌ای مثبت نیست یا مومنتوم ۱۰/۱۵ دقیقه‌ای منفی است؛ احتمال توقف موج یا شروع برگشت وجود دارد"],
                 "entry_authorized": False}
     return {
         "stage": "explosive_entry_candidate",
         "score": (explosive_assessment or {}).get("score", 0),
         "day_change_percent": day_change,
         "spread_percent": spread,
-        "short_window_returns": {"10m": return_10m, "15m": return_15m},
+        "short_window_returns": {"5m": return_5m, "10m": return_10m, "15m": return_15m},
         "reasons": [
             "موتور اختصاصی، شروع حرکت انفجاری را تأیید کرده است",
-            "مومنتوم ۱۰ و ۱۵ دقیقه‌ای منفی نیست؛ ورود در جهت حرکت کوتاه‌مدت بررسی شده است",
+            "بازده زنده ۵، ۱۰ و ۱۵ دقیقه‌ای مثبت/غیرمنفی است؛ افت شتاب کوتاه‌مدت مانع ورود شد",
             "محدودیت رشد روزانه استراتژی عادی اعمال نشد؛ تازگی موج با بازه‌های ۲ و ۳ ساعته سنجیده شده است",
             "مجوز تحلیلی ورود موتور انفجاری صادر شد؛ اجرای سفارش فقط پس از کنترل ریسک، ظرفیت پوزیشن و عمق دفتر سفارش انجام می‌شود",
         ],
