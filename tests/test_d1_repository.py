@@ -286,5 +286,36 @@ class D1PaperRepositoryTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_legacy_closed_trade_key_survives_new_attribution_columns_without_duplicate(self):
+        async def run():
+            repo = D1PaperRepository(self.db)
+            broker = await repo.load()
+            broker.submit_market_buy(
+                "OLDIRT", book(), budget_toman=100000,
+                fee_rate=0, timestamp=800,
+            )
+            broker.submit_market_sell(
+                "OLDIRT", {
+                    "bids": [[102, 1000], [101, 1000]],
+                    "asks": [[103, 1000], [104, 1000]],
+                },
+                quantity=broker.positions["OLDIRT"].quantity,
+                fee_rate=0, timestamp=801,
+            )
+            await repo.save(broker, timestamp=802)
+            await self.db.prepare(
+                "UPDATE closed_trades SET trade_key = ?, strategy = ?, "
+                "opened_at = NULL, average_entry_price_toman = ?"
+            ).bind("legacy-key-from-old-schema", "legacy", "0").run()
+            restored_repo = D1PaperRepository(self.db)
+            restored = await restored_repo.load()
+            await restored_repo.save(restored, timestamp=803)
+            count = await self.db.prepare(
+                "SELECT COUNT(*) AS count FROM closed_trades"
+            ).first()
+            self.assertEqual(count["count"], 1)
+        asyncio.run(run())
+
+
 if __name__ == "__main__":
     unittest.main()
