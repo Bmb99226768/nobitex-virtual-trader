@@ -1,6 +1,6 @@
 # Realtime stream sidecar (isolated staging only)
 
-This is a separate Cloudflare Worker and SQLite-backed Durable Object. The staging deployment workflow deploys it as `nobitex-realtime-stream` and binds it only to `nobitex-virtual-trader-staging`. It is intentionally isolated from the production Python paper-trader Worker.
+This is a separate Cloudflare Worker and SQLite-backed Durable Object. The staging deployment workflow deploys it as `nobitex-realtime-stream` and binds it only to `nobitex-virtual-trader-staging`. Each startup uses a fresh v3 Durable Object identity after rotating the internal service token and stops the previous v2 coordinator to avoid stale constructor secrets. It is intentionally isolated from the production Python paper-trader Worker.
 
 ## What it does
 
