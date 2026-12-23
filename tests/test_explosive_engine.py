@@ -59,6 +59,28 @@ class ExplosiveEntryTests(unittest.TestCase):
         self.assertTrue(result["strong_short_impulse"])
         self.assertEqual(result["stage"], "explosive_candidate")
 
+    def test_requires_fresh_live_breakout_not_just_old_impulse(self):
+        rows = candles()
+        # A stale high remains above the current live price while short returns
+        # stay positive: the engine must watch rather than chase the rebound.
+        rows[-10]["high"] = rows[-1]["close"] * 1.08
+        result = assess_explosive_entry(rows, book(), current_price=rows[-1]["close"])
+        self.assertFalse(result["breakout"])
+        self.assertEqual(result["stage"], "watch")
+        self.assertTrue(any("سقف ۶۰ دقیقه" in reason for reason in result["reasons"]))
+
+    def test_rejects_already_extended_one_hour_move(self):
+        rows = candles(80, impulse=False, volume_spike=True)
+        price = 100.0
+        for index, row in enumerate(rows):
+            open_price = price
+            change = 0.001 if index < 77 else 0.009
+            price *= 1 + change
+            row.update({"open": open_price, "close": price,
+                        "high": price * 1.002, "low": open_price * 0.998})
+        result = assess_explosive_entry(rows, book(), current_price=rows[-1]["close"])
+        self.assertEqual(result["stage"], "late_move")
+
     def test_does_not_chase_already_parabolic_two_hour_move(self):
         rows = candles(80)
         # Manufacture an already-extended 2h run, while retaining fresh impulse.
