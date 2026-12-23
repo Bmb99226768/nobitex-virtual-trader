@@ -124,6 +124,10 @@ async def process_market_watch_event(
     database = getattr(env, "DB", None)
     if database is None:
         raise RuntimeError("D1 binding is not configured")
+    event_type = str(payload["type"])
+    position_only = event_type == "position_watch"
+    sequence = int(payload["sequence"])
+    stream_event_id = f"nobitex-realtime:{event_type}:{sequence}:{symbol}:{payload['timestampMs']}"
     if await _stream_event_already_processed(database, stream_event_id):
         return {
             "processed": True, "duplicate": True, "reason": "already_processed",
@@ -133,10 +137,6 @@ async def process_market_watch_event(
 
     state = await state_reader(database)
     broker = PaperBroker.restore(state["broker_snapshot"])
-    event_type = str(payload["type"])
-    position_only = event_type == "position_watch"
-    sequence = int(payload["sequence"])
-    stream_event_id = f"nobitex-realtime:{event_type}:{sequence}:{symbol}:{payload['timestampMs']}"
     if position_only and symbol not in broker.positions:
         return {
             "processed": True, "reason": "position_not_open",
