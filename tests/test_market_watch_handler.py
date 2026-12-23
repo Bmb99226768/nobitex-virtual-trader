@@ -127,7 +127,7 @@ class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved_payloads[0]["event_type"], "realtime_market_watch")
         self.assertEqual(
             saved_payloads[0]["event_metadata"]["stream_event_id"],
-            f"nobitex-realtime:7:AAAIRT:{now * 1000 - 1000}",
+            f"nobitex-realtime:market_watch:7:AAAIRT:{now * 1000 - 1000}",
         )
         self.assertEqual(
             [call[0] for call in client.calls],
