@@ -307,6 +307,7 @@ class D1PaperRepositoryTests(unittest.TestCase):
                 "UPDATE closed_trades SET trade_key = ?, strategy = ?, "
                 "opened_at = NULL, average_entry_price_toman = ?"
             ).bind("legacy-key-from-old-schema", "legacy", "0").run()
+            self.db.connection.commit()
             restored_repo = D1PaperRepository(self.db)
             restored = await restored_repo.load()
             await restored_repo.save(restored, timestamp=803)
