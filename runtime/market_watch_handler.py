@@ -59,7 +59,7 @@ async def _stream_event_already_processed(database, stream_event_id):
         return False
     statement = prepare(
         "SELECT id FROM runtime_events "
-        "WHERE event_type = 'realtime_market_watch' "
+        "WHERE event_type IN ('realtime_market_watch', 'realtime_position_watch') "
         "AND json_extract(payload_json, '$.stream_event_id') = ? LIMIT 1"
     ).bind(stream_event_id)
     row = await statement.first()
