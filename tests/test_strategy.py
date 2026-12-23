@@ -55,7 +55,7 @@ class StrategyTests(unittest.TestCase):
         result = score_explosive_opportunity(
             symbol="PONSIRT", price_toman=25000, day_change_percent=48,
             explosive_assessment={"stage": "explosive_candidate", "score": 4,
-                                  "returns": {"10m": 0.2, "15m": 0.4}},
+                                  "returns": {"5m": 0.15, "10m": 0.2, "15m": 0.4}},
             order_book={"spread_percent": 0.6},
         )
         self.assertEqual(result["stage"], "explosive_entry_candidate")
@@ -65,7 +65,7 @@ class StrategyTests(unittest.TestCase):
         result = score_explosive_opportunity(
             symbol="EIGENIRT", price_toman=25145, day_change_percent=12,
             explosive_assessment={"stage": "explosive_candidate", "score": 4,
-                                  "returns": {"10m": -0.413, "15m": -0.413}},
+                                  "returns": {"5m": 0.1, "10m": -0.413, "15m": -0.413}},
             order_book={"spread_percent": 0.6},
         )
         self.assertEqual(result["stage"], "watch")
@@ -105,7 +105,7 @@ class StrategyTests(unittest.TestCase):
         result = score_explosive_opportunity(
             symbol="ATIRT", price_toman=25000, day_change_percent=None,
             explosive_assessment={"stage": "explosive_candidate", "score": 4,
-                                  "returns": {"10m": 0.2, "15m": 0.4}},
+                                  "returns": {"5m": 0.15, "10m": 0.2, "15m": 0.4}},
             order_book={"spread_percent": 0.6},
         )
         self.assertEqual(result["stage"], "explosive_entry_candidate")
@@ -134,6 +134,32 @@ class StrategyTests(unittest.TestCase):
         )
         self.assertEqual(result["stage"], "rejected")
 
+
+    def test_live_five_minute_reversal_blocks_entry_even_if_closed_returns_are_positive(self):
+        result = score_explosive_opportunity(
+            symbol="GPSIRT", price_toman=2218.6, day_change_percent=12,
+            explosive_assessment={
+                "stage": "explosive_candidate", "score": 5,
+                "returns": {"5m": 0.8, "10m": 1.2, "15m": 1.8},
+                "live_returns": {"5m": -0.35, "10m": 0.4, "15m": 1.1},
+            },
+            order_book={"spread_percent": 0.4},
+        )
+        self.assertEqual(result["stage"], "watch")
+        self.assertFalse(result["entry_authorized"])
+        self.assertEqual(result["short_window_returns"]["5m"], -0.35)
+
+    def test_missing_live_five_minute_impulse_blocks_entry(self):
+        result = score_explosive_opportunity(
+            symbol="GPSIRT", price_toman=2218.6, day_change_percent=12,
+            explosive_assessment={
+                "stage": "explosive_candidate",
+                "returns": {"10m": 0.4, "15m": 1.1},
+            },
+            order_book={"spread_percent": 0.4},
+        )
+        self.assertEqual(result["stage"], "watch")
+        self.assertFalse(result["entry_authorized"])
 
 if __name__ == "__main__":
     unittest.main()
