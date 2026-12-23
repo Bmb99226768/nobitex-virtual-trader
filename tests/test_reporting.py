@@ -72,6 +72,8 @@ class ReportingTests(unittest.TestCase):
         self.assertAlmostEqual(overall["break_even_win_rate_percent"], 44.444444, places=5)
         self.assertAlmostEqual(overall["expectancy_per_trade_toman"], 5000)
         self.assertAlmostEqual(overall["profit_factor"], 2.5)
+        self.assertTrue(overall["average_win_exceeds_average_loss"])
+        self.assertTrue(overall["positive_expectancy"])
         self.assertIn("explosive", metrics["by_engine"])
 
     def test_metrics_keep_unknown_engine_as_legacy_and_handle_no_losses(self):
