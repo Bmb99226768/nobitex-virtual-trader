@@ -31,7 +31,7 @@ test("discovers all eligible markets and subscribes only public market channels"
   assert.equal(result.eligibleMarketCount, 1);
   assert.deepEqual(channels, [
     "public:market-stats-all",
-    "public:trades-aaa-rls",
+    "public:trades-AAAIRT",
   ]);
   assert.equal(events[0].entry_authorized, false);
   assert.equal(pipeline.snapshot().eligibleMarketCount, 1);
@@ -52,7 +52,7 @@ test("raises an early watch from live trade acceleration and positive buy flow o
   for (let i = 0; i < prices.length; i += 1) {
     const timestampMs = base + i * 8000;
     result = pipeline.handlePublication({
-      channel: "public:trades-aaa-rls",
+      channel: "public:trades-AAAIRT",
       data: {
         price: String(prices[i] * 10),
         time: timestampMs,
@@ -68,14 +68,14 @@ test("raises an early watch from live trade acceleration and positive buy flow o
   assert.ok(result.buyShare1m >= 0.52);
   assert.equal(result.entry_authorized, false);
   assert.equal(events.filter(item => item.type === "market_watch").length, 1);
-  assert.ok(addedChannels.includes("public:candle-aaa-rls-5"));
+  assert.ok(addedChannels.includes("public:candle-AAAIRT-5"));
 });
 
 test("does not promote an ineligible market or authorize a trade", () => {
   const pipeline = new MarketStreamPipeline();
   pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, 1000000);
   const result = pipeline.handlePublication({
-    channel: "public:trades-below-rls",
+    channel: "public:trades-BELOWIRT",
     data: { price: "10000", time: 1000000, type: "buy", volume: "100" },
   }, 1000000);
   assert.equal(result.type, "ignored_ineligible_trade");
@@ -88,7 +88,7 @@ test("normalizes live 5-minute candle updates without treating them as entry app
   const nowMs = 1_800_000_100_000;
   pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, nowMs);
   const candle = pipeline.handlePublication({
-    channel: "public:candle-aaa-rls-5",
+    channel: "public:candle-AAAIRT-5",
     data: { t: 1_800_000_000, o: 120000, h: 122000, l: 119000, c: 121000, v: 50 },
   }, nowMs);
   assert.equal(candle.type, "candle_update");
@@ -103,19 +103,19 @@ test("rejects stale trades and out-of-order candle updates", () => {
   pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, nowMs);
 
   const staleTrade = pipeline.handlePublication({
-    channel: "public:trades-aaa-rls",
+    channel: "public:trades-AAAIRT",
     data: { price: "120000", time: nowMs - 121_000, type: "buy", volume: "1" },
   }, nowMs);
   assert.equal(staleTrade.type, "ignored_stale_trade");
 
   const first = pipeline.handlePublication({
-    channel: "public:candle-aaa-rls-5",
+    channel: "public:candle-AAAIRT-5",
     data: { t: 1_800_000_000, o: 120000, h: 121000, l: 119000, c: 120500, v: 10 },
   }, nowMs);
   assert.equal(first.type, "candle_update");
 
   const older = pipeline.handlePublication({
-    channel: "public:candle-aaa-rls-5",
+    channel: "public:candle-AAAIRT-5",
     data: { t: 1_799_999_900, o: 120000, h: 121000, l: 119000, c: 120400, v: 9 },
   }, nowMs);
   assert.equal(older.type, "ignored_out_of_order_candle");
@@ -132,7 +132,7 @@ test("emits throttled position-watch events for tracked open positions", () => {
   const base = 1_800_000_000_000;
   pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, base);
   const trade = (time, price) => pipeline.handlePublication({
-    channel: "public:trades-aaa-rls",
+    channel: "public:trades-AAAIRT",
     data: { price: String(price * 10), time, type: "sell", volume: "1" },
   }, time);
   trade(base, 10000);
@@ -154,7 +154,7 @@ test("rechecks an active impulse on a timer even without another price extension
   const base = 1_800_000_000_000;
   pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, base);
   const send = (time, price) => pipeline.handlePublication({
-    channel: "public:trades-aaa-rls",
+    channel: "public:trades-AAAIRT",
     data: { price: String(price * 10), time, type: "buy", volume: "1" },
   }, time);
   const prices = [10000, 10010, 10020, 10030, 10040, 10050, 10060, 10100];
@@ -180,5 +180,5 @@ test("keeps a tracked open position subscribed after it leaves the eligible univ
   const priority = pipeline.setPrioritySymbols(["AAAIRT"]);
   assert.deepEqual(priority, ["AAAIRT"]);
   assert.ok(pipeline.snapshot().trackedOpenPositionCount === 1);
-  assert.ok(channels.at(-1).includes("public:trades-aaa-rls"));
+  assert.ok(channels.at(-1).includes("public:trades-AAAIRT"));
 });

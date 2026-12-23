@@ -83,9 +83,12 @@ export function normalizeMarketSymbol(raw) {
 }
 
 export function toStreamMarketKey(rawSymbol) {
+  // Nobitex market-stats-all uses lowercase keys such as "btc-irt",
+  // but trades/candle subscriptions require the canonical uppercase symbol
+  // (for example public:trades-BTCIRT and public:candle-BTCIRT-5).
   const symbol = normalizeMarketSymbol(rawSymbol);
   if (!symbol) throw new StreamProtocolError("Invalid IRT market symbol");
-  return `${symbol.slice(0, -3).toLowerCase()}-rls`;
+  return symbol;
 }
 
 export function parseMarketStatsAll(rawData) {
