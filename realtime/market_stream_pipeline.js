@@ -55,7 +55,7 @@ export class MarketStreamPipeline {
     this.lastAlert = new Map();
     this.lastPositionWatch = new Map();
     this.plan = { channels: ["public:market-stats-all"], subscribedSymbols: [], deferredSymbols: [] };
-    this.counters = { statsSnapshots: 0, trades: 0, candles: 0, malformed: 0, watchEvents: 0 };
+    this.counters = { statsSnapshots: 0, trades: 0, candles: 0, malformed: 0, watchEvents: 0, positionWatchEvents: 0 };
   }
 
   setPrioritySymbols(symbols = []) {
@@ -141,6 +141,7 @@ export class MarketStreamPipeline {
       const previous = this.lastPositionWatch.get(symbol) || 0;
       if (nowMs - previous >= POSITION_CHECK_INTERVAL_MS) {
         this.lastPositionWatch.set(symbol, nowMs);
+        this.counters.positionWatchEvents += 1;
         const positionEvent = {
           type: "position_watch",
           stage: "position_tick",
@@ -240,6 +241,7 @@ export class MarketStreamPipeline {
   snapshot() {
     return {
       eligibleMarketCount: this.markets.size,
+      trackedOpenPositionCount: this.prioritySymbols.length,
       subscribedSymbolCount: this.plan.subscribedSymbols.length,
       deferredSymbols: [...this.plan.deferredSymbols],
       channels: [...this.plan.channels, ...this.dynamicChannels],
