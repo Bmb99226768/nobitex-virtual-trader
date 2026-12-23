@@ -74,7 +74,7 @@ class ExplosiveEntryTests(unittest.TestCase):
         price = 100.0
         for index, row in enumerate(rows):
             open_price = price
-            change = 0.001 if index < 77 else 0.009
+            change = 0.007 if index >= 68 and index < 77 else (0.009 if index >= 77 else 0.001)
             price *= 1 + change
             row.update({"open": open_price, "close": price,
                         "high": price * 1.002, "low": open_price * 0.998})
