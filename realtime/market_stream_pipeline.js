@@ -115,7 +115,17 @@ export class MarketStreamPipeline {
 
     const tradeSymbol = channelSymbol(channel, "public:trades-");
     if (tradeSymbol) {
-      const trade = parseTrade(publication.data, tradeSymbol);
+      let trade;
+      try {
+        trade = parseTrade(publication.data, tradeSymbol);
+      } catch (error) {
+        this.counters.malformed += 1;
+        return {
+          type: "ignored_malformed_trade",
+          symbol: tradeSymbol,
+          reason: String(error?.message || error).slice(0, 160),
+        };
+      }
       if (!this.markets.has(trade.symbol)) return { type: "ignored_ineligible_trade", symbol: trade.symbol };
       if (trade.timestampMs > nowMs + 30_000 || trade.timestampMs < nowMs - 120_000) {
         return { type: "ignored_stale_trade", symbol: trade.symbol };
