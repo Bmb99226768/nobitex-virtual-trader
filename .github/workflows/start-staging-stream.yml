@@ -58,6 +58,12 @@ jobs:
             -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
           echo "Legacy staging coordinator shutdown HTTP status: $legacy_code"
 
+          # Retire the prior v2 Durable Object. Its constructor environment
+          # may still hold the previous STREAM_INTERNAL_TOKEN after rotation.
+          legacy_v2_code="$(curl --silent --show-error --max-time 10 -o /tmp/legacy-v2-stop.json -w '%{http_code}' -X POST "$STREAM_URL/stop-legacy-v2" \
+            -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
+          echo "Previous v2 staging coordinator shutdown HTTP status: $legacy_v2_code"
+
           # Wait briefly for the new secret deployment to propagate.
           start_code="000"
           for attempt in $(seq 1 10); do

@@ -224,7 +224,7 @@ test("public Worker authenticates control requests before routing to the Durable
   const allowed = await streamWorker.fetch(request("/health", { token: "edge-secret" }), env);
   assert.equal(allowed.status, 200);
   assert.deepEqual(forwarded, [{
-    id: "nobitex-public-markets-v2",
+    id: "nobitex-public-markets-v3",
     path: "/health",
     verified: "true",
   }]);
@@ -235,6 +235,16 @@ test("public Worker authenticates control requests before routing to the Durable
   assert.equal(legacyStop.status, 200);
   assert.deepEqual(forwarded[1], {
     id: "nobitex-public-markets",
+    path: "/stop",
+    verified: "true",
+  });
+
+  const legacyStopV2 = await streamWorker.fetch(
+    request("/stop-legacy-v2", { method: "POST", token: "edge-secret" }), env,
+  );
+  assert.equal(legacyStopV2.status, 200);
+  assert.deepEqual(forwarded[2], {
+    id: "nobitex-public-markets-v2",
     path: "/stop",
     verified: "true",
   });
