@@ -159,9 +159,9 @@ test("rechecks an active impulse on a timer even without another price extension
   for (let i = 0; i < prices.length; i += 1) send(base + i * 8000, prices[i]);
   const first = events.filter(item => item.type === "market_watch");
   assert.equal(first.length, 1);
-  send(base + 56_000 + 5000, 10100);
+  send(base + 56_000 + 5000, 10110);
   assert.equal(events.filter(item => item.type === "market_watch").length, 1);
-  send(base + 56_000 + 15_000, 10100);
+  send(base + 56_000 + 15_000, 10110);
   const refreshed = events.filter(item => item.type === "market_watch");
   assert.equal(refreshed.length, 2);
   assert.equal(refreshed[1].recheck, true);
