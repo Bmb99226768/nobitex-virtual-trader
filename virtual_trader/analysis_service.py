@@ -123,6 +123,12 @@ def analyze_market_snapshot(
             symbol=symbol, price_toman=live_price,
             day_change_percent=day_change_percent,
             explosive_assessment=explosive, order_book=order_book,
+            timeframe_structures={
+                key: (frame.get("market_structure") or {}).get("status")
+                for key, frame in {
+                    "5m": five, "15m": fifteen, "1h": hourly, "4h": four_hour,
+                }.items()
+            },
         )
     else:
         stage = explosive.get("stage")
