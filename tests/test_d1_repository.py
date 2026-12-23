@@ -40,7 +40,7 @@ class FakeD1:
         self.connection = sqlite3.connect(":memory:")
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
-        for migration in ("0001_init.sql", "0002_paper_broker_persistence.sql", "0003_scan_cursor.sql", "0004_historical_candles.sql", "0005_position_recovery_metadata.sql"):
+        for migration in ("0001_init.sql", "0002_paper_broker_persistence.sql", "0003_scan_cursor.sql", "0004_historical_candles.sql", "0005_position_recovery_metadata.sql", "0006_closed_trade_strategy.sql"):
             sql = (ROOT / "migrations" / migration).read_text(encoding="utf-8")
             self.connection.executescript(sql)
 
@@ -109,6 +109,7 @@ class D1PaperRepositoryTests(unittest.TestCase):
                 fee_rate=0, timestamp=200,
             )
             position = broker.positions["ABCIRT"]
+            position.strategy = "explosive"
             position.stop_price = Decimal("95")
             position.high_watermark = Decimal("120")
             position.trailing_active = True
@@ -145,6 +146,8 @@ class D1PaperRepositoryTests(unittest.TestCase):
             final = await final_repo.load()
             self.assertEqual(len(final.closed_trades), 1)
             self.assertEqual(final.closed_trades[0]["partial_exit_count"], 1)
+            self.assertEqual(final.closed_trades[0]["strategy"], "explosive")
+            self.assertEqual(final.closed_trades[0]["opened_at"], 200)
             self.assertEqual(Decimal(final.closed_trades[0]["quantity"]), initial_qty)
             self.assertNotIn("ABCIRT", final.positions)
         asyncio.run(run())
