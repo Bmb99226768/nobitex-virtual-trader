@@ -168,3 +168,17 @@ test("rechecks an active impulse on a timer even without another price extension
   assert.equal(refreshed.length, 2);
   assert.equal(refreshed[1].recheck, true);
 });
+
+
+test("keeps a tracked open position subscribed after it leaves the eligible universe", () => {
+  const channels = [];
+  const pipeline = new MarketStreamPipeline({ onChannels: value => channels.push(value) });
+  const base = 1_800_000_000_000;
+  pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, base);
+  pipeline.setPrioritySymbols(["AAAIRT"]);
+  pipeline.markets.delete("AAAIRT");
+  const priority = pipeline.setPrioritySymbols(["AAAIRT"]);
+  assert.deepEqual(priority, ["AAAIRT"]);
+  assert.ok(pipeline.snapshot().trackedOpenPositionCount === 1);
+  assert.ok(channels.at(-1).includes("public:trades-aaa-rls"));
+});
