@@ -7,7 +7,10 @@ remain authoritative.
 from __future__ import annotations
 
 import asyncio
+import math
 import time
+from decimal import Decimal, InvalidOperation
+from types import SimpleNamespace
 
 from market_data.cloudflare_worker import CloudflareNobitexPublicMarketData
 from market_data.nobitex_public import MarketDataError
@@ -45,6 +48,13 @@ def validate_market_watch_event(payload, *, now_ms=None, max_age_ms=120_000):
     timestamp_ms = payload.get("timestampMs")
     if not isinstance(timestamp_ms, int) or isinstance(timestamp_ms, bool) or timestamp_ms <= 0:
         raise MarketWatchEventError("timestampMs must be a positive integer")
+    if event_type == "position_watch":
+        try:
+            live_price = float(payload.get("lastPriceToman"))
+        except (TypeError, ValueError, OverflowError):
+            raise MarketWatchEventError("position tick requires a valid lastPriceToman")
+        if not math.isfinite(live_price) or live_price <= 0:
+            raise MarketWatchEventError("position tick requires a positive lastPriceToman")
     current_ms = int(time.time() * 1000 if now_ms is None else now_ms)
     if timestamp_ms > current_ms + 30_000:
         raise MarketWatchEventError("event timestamp is in the future")
@@ -153,13 +163,22 @@ async def process_market_watch_event(
             "entry_authorized": False,
         }
     client = market_client or CloudflareNobitexPublicMarketData()
-    markets = await client.get_toman_markets()
-    market = next((item for item in markets if item.symbol == symbol), None)
-    if market is None:
-        return {
-            "processed": False, "reason": "market_not_eligible_or_closed",
-            "symbol": symbol, "entry_authorized": False,
-        }
+    if position_only:
+        market = SimpleNamespace(
+            symbol=symbol,
+            price_toman=Decimal(str(payload["lastPriceToman"])),
+            day_change_percent=Decimal("0"),
+        )
+        eligible_market_count = 1
+    else:
+        markets = await client.get_toman_markets()
+        market = next((item for item in markets if item.symbol == symbol), None)
+        if market is None:
+            return {
+                "processed": False, "reason": "market_not_eligible_or_closed",
+                "symbol": symbol, "entry_authorized": False,
+            }
+        eligible_market_count = len(markets)
 
     candles_5m, candles_1h, candles_4h, book = await asyncio.gather(
         client.get_candles(symbol, "5", count=250),
@@ -177,13 +196,17 @@ async def process_market_watch_event(
         symbol=symbol,
     )
     book_summary = _book_for_strategy(book)
-    ordinary = score_opportunity(
-        symbol=symbol,
-        price_toman=market.price_toman,
-        day_change_percent=market.day_change_percent,
-        analysis=analysis,
-        order_book=book_summary,
-    )
+    if position_only:
+        ordinary = {"stage": "watch", "entry_authorized": False,
+                    "reasons": ["رویداد فقط برای مدیریت موقعیت باز است؛ ورود جدید ممنوع است"]}
+    else:
+        ordinary = score_opportunity(
+            symbol=symbol,
+            price_toman=market.price_toman,
+            day_change_percent=market.day_change_percent,
+            analysis=analysis,
+            order_book=book_summary,
+        )
     wave_states = dict(state.get("wave_states") or {})
     if position_only:
         wave_result = {"state": wave_states.get(symbol, {}), "alert": None}
@@ -212,7 +235,7 @@ async def process_market_watch_event(
     }
     scan_result = {
         "timestamp": now_seconds,
-        "eligible_market_count": len(markets),
+        "eligible_market_count": eligible_market_count,
         "selected_market_count": 1,
         "scanned_market_count": 1,
         "failed_market_count": 0,
