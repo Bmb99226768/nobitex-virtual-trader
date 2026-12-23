@@ -28,13 +28,15 @@ class MarketWatchEventError(ValueError):
 def validate_market_watch_event(payload, *, now_ms=None, max_age_ms=120_000):
     if not isinstance(payload, dict):
         raise MarketWatchEventError("event must be an object")
-    if payload.get("type") != "market_watch":
-        raise MarketWatchEventError("only market_watch events are accepted")
+    event_type = payload.get("type")
+    if event_type not in {"market_watch", "position_watch"}:
+        raise MarketWatchEventError("unsupported realtime event type")
     symbol = str(payload.get("symbol") or "").upper()
     if not symbol.endswith("IRT") or not symbol[:-3].isalnum():
         raise MarketWatchEventError("symbol must be a Nobitex IRT market")
-    if payload.get("stage") not in {"early_watch", "surge_watch"}:
-        raise MarketWatchEventError("unsupported watch stage")
+    allowed_stages = {"early_watch", "surge_watch"} if event_type == "market_watch" else {"position_tick"}
+    if payload.get("stage") not in allowed_stages:
+        raise MarketWatchEventError("unsupported realtime stage")
     if payload.get("entry_authorized") is not False:
         raise MarketWatchEventError("stream events cannot authorize entries")
     sequence = payload.get("sequence")
@@ -122,8 +124,6 @@ async def process_market_watch_event(
     database = getattr(env, "DB", None)
     if database is None:
         raise RuntimeError("D1 binding is not configured")
-    sequence = int(payload["sequence"])
-    stream_event_id = f"nobitex-realtime:{sequence}:{symbol}:{payload['timestampMs']}"
     if await _stream_event_already_processed(database, stream_event_id):
         return {
             "processed": True, "duplicate": True, "reason": "already_processed",
@@ -133,6 +133,17 @@ async def process_market_watch_event(
 
     state = await state_reader(database)
     broker = PaperBroker.restore(state["broker_snapshot"])
+    event_type = str(payload["type"])
+    position_only = event_type == "position_watch"
+    sequence = int(payload["sequence"])
+    stream_event_id = f"nobitex-realtime:{event_type}:{sequence}:{symbol}:{payload['timestampMs']}"
+    if position_only and symbol not in broker.positions:
+        return {
+            "processed": True, "reason": "position_not_open",
+            "symbol": symbol, "open_position_symbols": list(broker.positions),
+            "paper_orders_executed": 0, "trading_enabled": False,
+            "entry_authorized": False,
+        }
     client = market_client or CloudflareNobitexPublicMarketData()
     markets = await client.get_toman_markets()
     market = next((item for item in markets if item.symbol == symbol), None)
@@ -166,18 +177,28 @@ async def process_market_watch_event(
         order_book=book_summary,
     )
     wave_states = dict(state.get("wave_states") or {})
-    wave_result = wave_classifier(
-        symbol, analysis, wave_states.get(symbol), now=now_seconds
-    )
-    wave_states[symbol] = wave_result["state"]
+    if position_only:
+        wave_result = {"state": wave_states.get(symbol, {}), "alert": None}
+        ordinary = {"stage": "watch", "entry_authorized": False,
+                    "reasons": ["رویداد فقط برای مدیریت موقعیت باز است؛ ورود جدید ممنوع است"]}
+        explosive_opportunity = {"stage": "watch", "entry_authorized": False}
+        swing_opportunity = {"stage": "watch", "entry_authorized": False}
+    else:
+        wave_result = wave_classifier(
+            symbol, analysis, wave_states.get(symbol), now=now_seconds
+        )
+        wave_states[symbol] = wave_result["state"]
+        explosive_opportunity = analysis.get("explosive_opportunity") or {}
+        swing_opportunity = analysis.get("swing_opportunity") or {}
     row = {
         "symbol": symbol,
         "price_toman": format(market.price_toman, "f"),
         "day_change_percent": format(market.day_change_percent, "f"),
         "analysis_status": analysis.get("status"),
         "ordinary_opportunity": ordinary,
-        "explosive_opportunity": analysis.get("explosive_opportunity") or {},
-        "wave_state": wave_states[symbol],
+        "explosive_opportunity": explosive_opportunity,
+        "swing_opportunity": swing_opportunity,
+        "wave_state": wave_states.get(symbol, {}),
         "analysis": analysis,
         "order_book": book_summary,
     }
@@ -198,6 +219,7 @@ async def process_market_watch_event(
     execution = execute_paper_cycle(
         broker, scan_result, timestamp=now_seconds,
         config=paper_config or PaperExecutionConfig(),
+        manage_symbols=[symbol],
     )
     saved = await state_writer(database, {
         "expected_version": int(state["version"]),
@@ -205,8 +227,8 @@ async def process_market_watch_event(
         "broker_snapshot": broker.snapshot(),
         "wave_states": wave_states,
         "last_scanned_symbol": state.get("last_scanned_symbol"),
-        "event_type": "realtime_market_watch",
-        "event_metadata": {"stream_event_id": stream_event_id, "symbol": symbol},
+        "event_type": "realtime_position_watch" if position_only else "realtime_market_watch",
+        "event_metadata": {"stream_event_id": stream_event_id, "symbol": symbol, "event_type": event_type},
     })
     if saved.get("saved") is not True:
         return {
@@ -235,6 +257,7 @@ async def process_market_watch_event(
     return {
         "processed": True,
         "symbol": symbol,
+        "event_type": event_type,
         "event_stage": payload.get("stage"),
         "analysis_status": analysis.get("status"),
         "ordinary_stage": ordinary.get("stage"),
@@ -246,6 +269,7 @@ async def process_market_watch_event(
         "bale_messages_sent": sent,
         "bale_messages_failed": failed,
         "state_version": saved.get("version"),
+        "open_position_symbols": list(broker.positions),
         "trading_enabled": False,
         "entry_authorized": False,
     }
