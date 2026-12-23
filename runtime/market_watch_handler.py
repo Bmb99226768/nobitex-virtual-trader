@@ -82,7 +82,7 @@ def _fill_messages(actions):
                 f"حد ضرر اولیه: {format_display_number(item.get('stop_price'))} تومان\n"
                 "هیچ سفارش واقعی به نوبیتکس ارسال نشده است."
             )
-        elif action == "monitoring_unavailable":
+        elif action == "monitoring_unavailable" and item.get("notify_user") is True:
             messages.append(
                 f"⚠️ پایش خروج موقعیت — {symbol}\n"
                 "قیمت قابل‌اجرای فروش کل موقعیت از دفتر سفارش قابل محاسبه نبود؛ "
@@ -229,6 +229,15 @@ async def process_market_watch_event(
         config=paper_config or PaperExecutionConfig(),
         manage_symbols=[symbol],
     )
+    # Do not flood Bale with the same data-depth warning every few seconds.
+    for action in execution.get("actions", []):
+        if action.get("action") == "monitoring_unavailable":
+            wave_state = dict(wave_states.get(symbol) or {})
+            last_warning = int(wave_state.get("last_position_monitor_warning_at") or 0)
+            action["notify_user"] = now_seconds - last_warning >= 60
+            if action["notify_user"]:
+                wave_state["last_position_monitor_warning_at"] = now_seconds
+                wave_states[symbol] = wave_state
     saved = await state_writer(database, {
         "expected_version": int(state["version"]),
         "timestamp": now_seconds,
