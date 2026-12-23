@@ -30,6 +30,7 @@ export class NobitexStreamCoordinator {
     this.client = null;
     this.pipeline = null;
     this.forwardChain = Promise.resolve();
+    this.lastPriorityRefreshAt = 0;
     this.running = false;
     this.events = [];
     this.nextSequence = 1;
@@ -109,6 +110,36 @@ export class NobitexStreamCoordinator {
     return json({ ok: false, error: "not_found" }, 404);
   }
 
+  async _fetchPrioritySymbols() {
+    const service = this.env.PAPER_ENGINE;
+    const token = String(this.env.STREAM_INTERNAL_TOKEN || "");
+    const stored = await this.ctx.storage.get("priority_symbols");
+    if (!service || !token) return Array.isArray(stored) ? stored : [];
+    try {
+      const response = await service.fetch(new Request(
+        "https://paper-engine/internal/stream-priorities",
+        { method: "GET", headers: { authorization: `Bearer ${token}` } },
+      ));
+      const payload = await response.json();
+      if (response.ok && payload?.ok === true &&
+          Array.isArray(payload.open_position_symbols)) {
+        const symbols = payload.open_position_symbols;
+        await this.ctx.storage.put("priority_symbols", symbols);
+        return symbols;
+      }
+    } catch (error) {
+      this._recordError(error);
+    }
+    return Array.isArray(stored) ? stored : [];
+  }
+
+  async _refreshPrioritySymbols() {
+    const symbols = await this._fetchPrioritySymbols();
+    if (this.pipeline && JSON.stringify(symbols) !== JSON.stringify(this.pipeline.prioritySymbols)) {
+      this.pipeline.setPrioritySymbols(symbols);
+    }
+  }
+
   _healthSnapshot() {
     const lastMessageAt = this.status.lastMessageAt;
     const stale = this.running && (!lastMessageAt || Date.now() - lastMessageAt > 60_000);
@@ -133,8 +164,10 @@ export class NobitexStreamCoordinator {
     await this.ctx.storage.put("running", true);
     if (!this.client) {
       const marketCursor = (await this.ctx.storage.get("market_cursor")) || "";
+      const prioritySymbols = await this._fetchPrioritySymbols();
       this.pipeline = new MarketStreamPipeline({
         cursor: marketCursor,
+        prioritySymbols,
         onChannels: (channels, plan) => {
           if (plan && typeof plan.nextCursor === "string") {
             void this.ctx.storage.put("market_cursor", plan.nextCursor);
@@ -143,7 +176,7 @@ export class NobitexStreamCoordinator {
           catch (error) { this._recordError(error); }
         },
         onEvent: event => {
-          if (event?.type === "market_watch") {
+          if (event?.type === "market_watch" || event?.type === "position_watch") {
             const queued = this._appendWatchEvent(event);
             if (queued) {
               this.forwardChain = this.forwardChain
@@ -159,6 +192,10 @@ export class NobitexStreamCoordinator {
       this.client = new CentrifugoClient({
         onPublication: publication => {
           this.status.lastMessageAt = Date.now();
+          if (Date.now() - this.lastPriorityRefreshAt >= 15_000) {
+            this.lastPriorityRefreshAt = Date.now();
+            void this._refreshPrioritySymbols();
+          }
           return this.pipeline.handlePublication(publication);
         },
         onState: state => this._recordState(state),
@@ -276,6 +313,10 @@ export class NobitexStreamCoordinator {
             paper_orders_executed: payload.paper_orders_executed || 0,
             state_version: payload.state_version || null,
           };
+          if (Array.isArray(payload.open_position_symbols) && this.pipeline) {
+            this.pipeline.setPrioritySymbols(payload.open_position_symbols);
+            await this.ctx.storage.put("priority_symbols", payload.open_position_symbols);
+          }
           delete item.delivery_error;
           await this._persistQueue();
           return true;
