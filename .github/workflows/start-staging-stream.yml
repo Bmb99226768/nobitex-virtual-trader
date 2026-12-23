@@ -90,7 +90,7 @@ jobs:
               -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
             if [ "$health_code" = "200" ]; then
               health="$(cat /tmp/staging-health.json)"
-              echo "$health" | jq '{connected, stale, eligible_market_count: .pipeline.eligibleMarketCount, subscribed_market_count: .pipeline.subscribedSymbolCount, tracked_open_positions: .pipeline.trackedOpenPositionCount, position_watch_events: .pipeline.counters.positionWatchEvents, stats_snapshots: .pipeline.counters.statsSnapshots, trades_received: .pipeline.counters.trades, stream_client_state: .stream.clientState, subscribed_channels: .stream.subscribedChannelCount, pending_subscriptions: .stream.pendingSubscriptionCount, last_message_at: .lastMessageAt, last_error: .lastError}'
+              echo "$health" | jq '{connected, stale, eligible_market_count: .pipeline.eligibleMarketCount, subscribed_market_count: .pipeline.subscribedSymbolCount, tracked_open_positions: .pipeline.trackedOpenPositionCount, position_watch_events: .pipeline.counters.positionWatchEvents, stats_snapshots: .pipeline.counters.statsSnapshots, trades_received: .pipeline.counters.trades, malformed_trades: .pipeline.counters.malformed, stream_client_state: .stream.clientState, subscribed_channels: .stream.subscribedChannelCount, pending_subscriptions: .stream.pendingSubscriptionCount, last_message_at: .lastMessageAt, last_error: .lastError}'
               if echo "$health" | jq -e '.ok == true and .connected == true and .stale == false and (.pipeline.eligibleMarketCount // 0) > 0 and (.pipeline.subscribedSymbolCount // 0) > 0 and (.stream.pendingSubscriptionCount // 0) == 0 and (.stream.subscribedChannelCount // 0) >= ((.pipeline.subscribedSymbolCount // 0) + 1) and (.pipeline.counters.trades // 0) > 0' >/dev/null; then
                 echo "Realtime staging stream is connected, all trade channels are subscribed, and live trades are arriving."
                 stream_healthy="true"
@@ -107,10 +107,23 @@ jobs:
             exit 1
           fi
 
-          events_code="$(curl --silent --show-error --max-time 15 -o /tmp/staging-events.json -w '%{http_code}' "$STREAM_URL/events?after=0&limit=1000" \
-            -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
+          events_code="000"
+          for attempt in $(seq 1 12); do
+            events_code="$(curl --silent --show-error --max-time 15 -o /tmp/staging-events.json -w '%{http_code}' "$STREAM_URL/events?after=0&limit=1000" \
+              -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
+            if [ "$events_code" = "200" ]; then
+              break
+            fi
+            if [ "$events_code" != "401" ]; then
+              echo "Unexpected realtime event audit HTTP status: $events_code"
+              cat /tmp/staging-events.json || true
+              exit 1
+            fi
+            echo "Realtime event audit auth is still propagating (HTTP 401); retrying."
+            sleep 5
+          done
           if [ "$events_code" != "200" ]; then
-            echo "Realtime event audit HTTP status: $events_code"
+            echo "Realtime event audit did not authenticate after 60 seconds."
             cat /tmp/staging-events.json || true
             exit 1
           fi

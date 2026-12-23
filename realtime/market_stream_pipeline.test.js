@@ -1,3 +1,22 @@
+test("malformed trade values are counted and ignored without stopping the stream", () => {
+  const events = [];
+  const pipeline = new MarketStreamPipeline({ onEvent: event => events.push(event) });
+  pipeline.handlePublication({
+    channel: "public:market-stats-all",
+    data: { "aaa-irt": {
+      latest: "120000", volumeSrc: "1000", volumeDst: "120000000",
+      dayChange: "1.2", bestBuy: "119000", bestSell: "121000", isClosed: false,
+    } },
+  }, 1_800_000_000_000);
+  const result = pipeline.handlePublication({
+    channel: "public:trades-AAAIRT",
+    data: { price: "0", time: 1_800_000_000_000, type: "buy", volume: "1" },
+  }, 1_800_000_000_000);
+  assert.equal(result.type, "ignored_malformed_trade");
+  assert.equal(pipeline.counters.malformed, 1);
+  assert.equal(pipeline.counters.trades, 0);
+});
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MarketStreamPipeline } from "./market_stream_pipeline.js";
