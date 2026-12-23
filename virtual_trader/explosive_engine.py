@@ -258,9 +258,14 @@ def evaluate_explosive_exit(*, entry_price, current_price, peak_price,
         imbalance is not None and imbalance < 0.75,
         bool(below_micro_support),
     ))
-    if peak_gain >= config.protect_after_gain_percent and reversal_signals >= 2:
-        return {"action": "exit_all", "reason": "چرخش سریع فشار بازار و شکست ساختار کوتاه‌مدت",
-                "peak_gain_percent": round(peak_gain, 2), "current_gain_percent": round(current_gain, 2)}
+    # A confirmed short-term reversal must not wait for the position to first
+    # reach the profit-protection threshold. Two independent reversal signals
+    # are enough to leave early and prevent a small failed impulse becoming a
+    # full stop loss.
+    if reversal_signals >= 2:
+        return {"action": "exit_all", "reason": "تأیید برگشت کوتاه‌مدت با دو نشانه مستقل؛ خروج فوری برای محدود کردن زیان",
+                "peak_gain_percent": round(peak_gain, 2), "current_gain_percent": round(current_gain, 2),
+                "reversal_signals": reversal_signals}
     if (
         peak_gain >= config.partial_take_profit_gain_percent
         and current_gain >= config.minimum_current_gain_for_partial
