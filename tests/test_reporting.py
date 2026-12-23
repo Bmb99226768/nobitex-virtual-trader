@@ -82,5 +82,16 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(metrics["overall"]["profit_factor"], "infinite")
         self.assertIsNone(metrics["overall"]["average_loss_percent"])
 
+    def test_performance_metrics_include_five_day_window_separately_from_all_time(self):
+        metrics = build_trade_performance_metrics([
+            {"strategy": "explosive", "timestamp": 2000000,
+             "realized_pnl_toman": "1000", "allocated_entry_cost_toman": "10000"},
+            {"strategy": "explosive", "timestamp": 1500000,
+             "realized_pnl_toman": "-500", "allocated_entry_cost_toman": "10000"},
+        ], as_of=2000000, lookback_days=5)
+        self.assertEqual(metrics["overall"]["trades"], 2)
+        self.assertEqual(metrics["last_5_days"]["overall"]["trades"], 1)
+        self.assertEqual(metrics["last_5_days"]["by_engine"]["explosive"]["wins"], 1)
+
 if __name__ == "__main__":
     unittest.main()
