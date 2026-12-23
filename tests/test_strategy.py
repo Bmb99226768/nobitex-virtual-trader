@@ -129,7 +129,9 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(result["stage"], "rejected")
         result = score_explosive_opportunity(
             symbol="PONSIRT", price_toman=25000, day_change_percent=5,
-            explosive_assessment={"stage": "explosive_candidate"},
+            explosive_assessment={"stage": "explosive_candidate", "breakout": True,
+                                  "live_short_impulse": True,
+                                  "live_returns": {"5m": 0.8, "10m": 1.2, "15m": 1.8}},
             order_book={"spread_percent": 2.0},
         )
         self.assertEqual(result["stage"], "rejected")
