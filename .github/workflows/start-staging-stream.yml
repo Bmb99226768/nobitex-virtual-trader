@@ -107,10 +107,23 @@ jobs:
             exit 1
           fi
 
-          events_code="$(curl --silent --show-error --max-time 15 -o /tmp/staging-events.json -w '%{http_code}' "$STREAM_URL/events?after=0&limit=1000" \
-            -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
+          events_code="000"
+          for attempt in $(seq 1 12); do
+            events_code="$(curl --silent --show-error --max-time 15 -o /tmp/staging-events.json -w '%{http_code}' "$STREAM_URL/events?after=0&limit=1000" \
+              -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
+            if [ "$events_code" = "200" ]; then
+              break
+            fi
+            if [ "$events_code" != "401" ]; then
+              echo "Unexpected realtime event audit HTTP status: $events_code"
+              cat /tmp/staging-events.json || true
+              exit 1
+            fi
+            echo "Realtime event audit auth is still propagating (HTTP 401); retrying."
+            sleep 5
+          done
           if [ "$events_code" != "200" ]; then
-            echo "Realtime event audit HTTP status: $events_code"
+            echo "Realtime event audit did not authenticate after 60 seconds."
             cat /tmp/staging-events.json || true
             exit 1
           fi
