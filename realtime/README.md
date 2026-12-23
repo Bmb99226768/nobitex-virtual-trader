@@ -5,7 +5,7 @@ This is a separate Cloudflare Worker and SQLite-backed Durable Object. The stagi
 ## What it does
 
 - Connects to Nobitex's public Centrifugo WebSocket endpoint.
-- Starts with `public:market-stats-all`; Nobitex publishes Rial market keys such as `btc-rls`, which are normalized internally to `BTCIRT`. It then subscribes to the matching lowercase `*-rls` public trade channels across the eligible IRT universe. A 5-minute candle channel is added only after a symbol becomes a watch candidate, preserving channel capacity for market-wide trade discovery.
+- Starts with `public:market-stats-all`; Nobitex publishes Rial market keys such as `btc-rls`, which are normalized internally to `BTCIRT`. It then subscribes to the matching canonical uppercase `*IRT` public trade channels across the eligible IRT universe. A 5-minute candle channel is added only after a symbol becomes a watch candidate, preserving channel capacity for market-wide trade discovery.
 - Converts exchange Rials to Toman at the input boundary and enforces the strict price filter (> 1,000 and < 500,000 Toman).
 - Respects the 450-subscription-per-connection limit. If the universe exceeds the channel budget, all markets remain visible through the market-stats stream; overflow symbols rotate into the next connection session using a persisted fair cursor.
 - Responds to empty-object ping frames, deduplicates publications, reconnects with exponential backoff, and rotates the outbound connection before the documented 15-minute Durable Object residency boundary.
