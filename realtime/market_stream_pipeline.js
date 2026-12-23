@@ -63,7 +63,17 @@ export class MarketStreamPipeline {
       .map(value => String(value || "").toUpperCase())
       .filter(value => /^[A-Z0-9]+IRT$/.test(value)))];
     this.prioritySymbols = next;
-    this.plan = buildSubscriptionPlan([...this.markets.values()], {
+    const subscriptionMarkets = [...this.markets.values()];
+    for (const symbol of this.prioritySymbols) {
+      if (!subscriptionMarkets.some(item => item.symbol === symbol)) {
+        subscriptionMarkets.push({ symbol, eligible: true });
+      } else {
+        for (const item of subscriptionMarkets) {
+          if (item.symbol === symbol) item.eligible = true;
+        }
+      }
+    }
+    this.plan = buildSubscriptionPlan(subscriptionMarkets, {
       maxChannels: this.maxChannels,
       prioritySymbols: this.prioritySymbols,
       cursor: this.cursor,
@@ -77,7 +87,15 @@ export class MarketStreamPipeline {
     if (channel === "public:market-stats-all") {
       const markets = parseMarketStatsAll(publication.data);
       this.markets = new Map(markets.filter(item => item.eligible).map(item => [item.symbol, item]));
-      this.plan = buildSubscriptionPlan(markets, {
+      const subscriptionMarkets = markets.map(item =>
+        this.prioritySymbols.includes(item.symbol) ? { ...item, eligible: true } : item
+      );
+      for (const symbol of this.prioritySymbols) {
+        if (!subscriptionMarkets.some(item => item.symbol === symbol)) {
+          subscriptionMarkets.push({ symbol, eligible: true });
+        }
+      }
+      this.plan = buildSubscriptionPlan(subscriptionMarkets, {
         maxChannels: this.maxChannels,
         prioritySymbols: this.prioritySymbols,
         cursor: this.cursor,
