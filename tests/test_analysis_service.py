@@ -86,7 +86,7 @@ class AnalysisServiceTests(unittest.TestCase):
         self.assertEqual(result["status"],"insufficient_data")
         self.assertFalse(result["order_authorized"])
 
-    def test_snapshot_surfaces_fresh_explosive_candidate_despite_high_daily_change(self):
+    def test_short_impulse_waits_for_bullish_five_minute_structure_despite_high_daily_change(self):
         five = make_candles(250, 300, growth=0.0001)
         for row in five:
             for field in ("open", "high", "low", "close"):
@@ -115,8 +115,9 @@ class AnalysisServiceTests(unittest.TestCase):
             },
         )
         self.assertEqual(result["explosive_momentum"]["stage"], "explosive_candidate")
-        self.assertEqual(result["explosive_opportunity"]["stage"], "explosive_entry_candidate")
-        self.assertTrue(result["explosive_opportunity"]["entry_authorized"])
+        self.assertEqual(result["explosive_opportunity"]["stage"], "watch")
+        self.assertFalse(result["explosive_opportunity"]["entry_authorized"])
+        self.assertIn("۵دقیقه", result["explosive_opportunity"]["reasons"][0])
 
 
     def test_forming_hourly_candle_can_confirm_provisional_bullish_context(self):
