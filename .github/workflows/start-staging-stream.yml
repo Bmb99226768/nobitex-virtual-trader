@@ -51,19 +51,6 @@ jobs:
           printf '%s' "$INTERNAL_TOKEN" | npx --yes wrangler@4 secret put STREAM_INTERNAL_TOKEN --config realtime/wrangler.jsonc
           printf '%s' "$CONTROL_TOKEN" | npx --yes wrangler@4 secret put STREAM_CONTROL_TOKEN --config realtime/wrangler.jsonc
 
-          # Stop the previous staging Durable Object if its instance accepts
-          # the new edge-verified internal request. A 401 is non-fatal: the
-          # old instance has no eligible market parser and the new ID is v2.
-          legacy_code="$(curl --silent --show-error --max-time 10 -o /tmp/legacy-stop.json -w '%{http_code}' -X POST "$STREAM_URL/stop-legacy" \
-            -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
-          echo "Legacy staging coordinator shutdown HTTP status: $legacy_code"
-
-          # Retire the prior v2 Durable Object. Its constructor environment
-          # may still hold the previous STREAM_INTERNAL_TOKEN after rotation.
-          legacy_v2_code="$(curl --silent --show-error --max-time 10 -o /tmp/legacy-v2-stop.json -w '%{http_code}' -X POST "$STREAM_URL/stop-legacy-v2" \
-            -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
-          echo "Previous v2 staging coordinator shutdown HTTP status: $legacy_v2_code"
-
           # Wait briefly for the new secret deployment to propagate.
           start_code="000"
           for attempt in $(seq 1 10); do
@@ -85,6 +72,29 @@ jobs:
             cat /tmp/staging-start.json || true
             exit 1
           fi
+
+          # The edge has now accepted the current control token. Stop both
+          # previous coordinator identities so no stale DO env can keep
+          # forwarding with an old STREAM_INTERNAL_TOKEN.
+          for legacy_path in /stop-legacy /stop-legacy-v2; do
+            legacy_code="000"
+            for attempt in $(seq 1 10); do
+              legacy_code="$(curl --silent --show-error --max-time 10 -o /tmp/legacy-stop.json -w '%{http_code}' -X POST "$STREAM_URL$legacy_path" \
+                -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
+              if [ "$legacy_code" = "200" ]; then break; fi
+              if [ "$legacy_code" != "401" ]; then
+                echo "Unexpected legacy coordinator stop status for $legacy_path: $legacy_code"
+                cat /tmp/legacy-stop.json || true
+                exit 1
+              fi
+              sleep 3
+            done
+            if [ "$legacy_code" != "200" ]; then
+              echo "Could not stop previous coordinator $legacy_path after token propagation."
+              exit 1
+            fi
+            echo "Stopped previous coordinator $legacy_path"
+          done
 
           # Independently verify that Nobitex publishes actual public trade
           # events on the canonical market-symbol channels.
@@ -110,6 +120,15 @@ jobs:
 
           if [ "$stream_healthy" != "true" ]; then
             echo "Realtime staging stream did not confirm complete subscriptions and live trade publications within 120 seconds."
+            exit 1
+          fi
+
+          probe_code="$(curl --silent --show-error --max-time 30 -o /tmp/staging-position-watch-probe.json -w '%{http_code}' -X POST "$STREAM_URL/test-position-watch" \
+            -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
+          echo "Staging position-watch forwarding probe HTTP status: $probe_code"
+          cat /tmp/staging-position-watch-probe.json | jq '{ok, symbol, sequence, delivery_status, delivery_result, delivery_error, entry_authorized}'
+          if [ "$probe_code" != "200" ] || ! jq -e '.ok == true and .delivery_status == "delivered" and .delivery_result.processed == true and .entry_authorized == false' /tmp/staging-position-watch-probe.json >/dev/null; then
+            echo "A staging-only position-watch event was not delivered and processed by the Python paper engine."
             exit 1
           fi
 

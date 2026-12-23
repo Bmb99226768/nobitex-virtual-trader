@@ -1,3 +1,63 @@
+test("staging diagnostic position-watch forwards safely without authorizing entry", async () => {
+  FakeSocket.instances = [];
+  const previous = globalThis.WebSocket;
+  globalThis.WebSocket = FakeSocket;
+  try {
+    const ctx = context();
+    const forwarded = [];
+    const env = {
+      STREAM_CONTROL_TOKEN: "secret",
+      STREAM_INTERNAL_TOKEN: "internal",
+      PAPER_ENGINE: {
+        async fetch(request) {
+          if (request.method === "GET") {
+            return new Response(JSON.stringify({ ok: true, open_position_symbols: [] }), {
+              status: 200, headers: { "content-type": "application/json" },
+            });
+          }
+          forwarded.push(await request.json());
+          return new Response(JSON.stringify({
+            ok: true, processed: true, paper_orders_executed: 0,
+            open_position_symbols: [],
+          }), {
+            status: 200, headers: { "content-type": "application/json" },
+          });
+        },
+      },
+    };
+    const coordinator = new NobitexStreamCoordinator(ctx, env);
+    const started = await coordinator.fetch(request("/start", { method: "POST" }));
+    assert.equal(started.status, 202);
+    const socket = FakeSocket.instances[0];
+    socket.open();
+    socket.message('{"id":1,"connect":{"client":"mock"}}');
+    socket.message(push("public:market-stats-all", {
+      "aaa-irt": {
+        latest: "120000", volumeSrc: "1000", volumeDst: "120000000",
+        dayChange: "1.2", bestBuy: "119000", bestSell: "121000", isClosed: false,
+      },
+    }, 1));
+
+    const response = await coordinator.fetch(request("/test-position-watch", { method: "POST" }));
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.ok, true);
+    assert.equal(payload.delivery_status, "delivered");
+    assert.equal(payload.delivery_result.processed, true);
+    assert.equal(payload.entry_authorized, false);
+    assert.equal(forwarded.length, 1);
+    assert.equal(forwarded[0].type, "position_watch");
+    assert.equal(forwarded[0].symbol, "AAAIRT");
+    assert.equal(forwarded[0].entry_authorized, false);
+    assert.match(forwarded[0].reason, /no open position/);
+    const stopped = await coordinator.fetch(request("/stop", { method: "POST" }));
+    assert.equal(stopped.status, 200);
+  } finally {
+    if (previous === undefined) delete globalThis.WebSocket;
+    else globalThis.WebSocket = previous;
+  }
+});
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import streamWorker, { NobitexStreamCoordinator } from "./worker.js";

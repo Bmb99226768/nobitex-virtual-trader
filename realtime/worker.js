@@ -74,6 +74,41 @@ export class NobitexStreamCoordinator {
     if (path === "/snapshot" && request.method === "GET") {
       return json({ ok: true, ...this._healthSnapshot() });
     }
+    if (path === "/test-position-watch" && request.method === "POST") {
+      if (!this.pipeline) return json({ ok: false, error: "stream_not_ready" }, 503);
+      const candidate = [...this.pipeline.markets.values()].find(item =>
+        !this.pipeline.prioritySymbols.includes(item.symbol) &&
+        Number.isFinite(Number(item.priceToman)) && Number(item.priceToman) > 0
+      );
+      if (!candidate) return json({ ok: false, error: "no_non_position_eligible_market" }, 409);
+      const queued = this._appendWatchEvent({
+        type: "position_watch",
+        stage: "position_tick",
+        symbol: candidate.symbol,
+        timestampMs: Date.now(),
+        lastPriceToman: Number(candidate.priceToman),
+        entry_authorized: false,
+        reason: "staging-only end-to-end forwarding probe; symbol has no open position",
+      });
+      if (!queued) return json({ ok: false, error: "watch_queue_unavailable" }, 503);
+      this.forwardChain = this.forwardChain
+        .then(async () => {
+          await this._persistQueue();
+          await this._forwardWatchEvent(queued);
+        })
+        .catch(error => this._recordError(error));
+      await this.forwardChain;
+      return json({
+        ok: queued.delivery_status === "delivered" && queued.delivery_result?.processed === true,
+        symbol: candidate.symbol,
+        sequence: queued.sequence,
+        delivery_status: queued.delivery_status,
+        delivery_result: queued.delivery_result || null,
+        delivery_error: queued.delivery_error || null,
+        entry_authorized: false,
+      }, queued.delivery_status === "delivered" ? 200 : 502);
+    }
+
     if (path === "/events" && request.method === "GET") {
       const after = Math.max(0, Number(url.searchParams.get("after") || 0));
       const requestedLimit = Number(url.searchParams.get("limit") || 500);
