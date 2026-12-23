@@ -56,6 +56,17 @@ def _stable_key(value: dict) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _stable_trade_key(trade: dict) -> str:
+    # Keep the identity independent of attribution fields added by later
+    # migrations, so pre-migration closed trades remain deduplicated.
+    fields = (
+        "symbol", "quantity", "gross_proceeds_toman", "net_proceeds_toman",
+        "allocated_entry_cost_toman", "realized_pnl_toman",
+        "exit_fees_toman", "partial_exit_count", "timestamp",
+    )
+    return _stable_key({key: trade.get(key) for key in fields})
+
+
 def _legacy_default(value, fallback: str) -> str:
     if value is None or str(value) in {"", "0", "0.0"}:
         return fallback
@@ -186,7 +197,7 @@ class D1PaperRepository:
         self.version = int(portfolio["version"])
         self._known_orders = {key: dict(value) for key, value in orders.items()}
         self._known_fill_keys = {_stable_key(value) for value in fills}
-        self._known_trade_keys = {_stable_key(value) for value in closed_trades}
+        self._known_trade_keys = {_stable_trade_key(value) for value in closed_trades}
         try:
             return PaperBroker.restore(snapshot)
         except Exception as exc:
@@ -334,7 +345,7 @@ class D1PaperRepository:
 
         new_trade_keys = set()
         for trade in trades:
-            key = _stable_key(trade)
+            key = _stable_trade_key(trade)
             if key in self._known_trade_keys:
                 continue
             new_trade_keys.add(key)
