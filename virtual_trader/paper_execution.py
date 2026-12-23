@@ -168,6 +168,7 @@ def execute_paper_cycle(
     *,
     timestamp: int,
     config: PaperExecutionConfig | None = None,
+    manage_symbols=None,
 ) -> dict:
     """Supervise open positions, then open eligible new paper positions.
 
@@ -193,7 +194,10 @@ def execute_paper_cycle(
     orders_before = len(broker.orders)
 
     # Existing positions are always managed before considering new entries.
+    managed_symbols = None if manage_symbols is None else {str(x).upper() for x in manage_symbols}
     for symbol in list(broker.positions):
+        if managed_symbols is not None and symbol not in managed_symbols:
+            continue
         row = by_symbol.get(symbol)
         if not row:
             failed = next((item for item in (scan_result.get("failures") or [])
