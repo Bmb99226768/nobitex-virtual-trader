@@ -1,6 +1,6 @@
-# Realtime stream sidecar (prototype only)
+# Realtime stream sidecar (isolated staging only)
 
-This is a separate Cloudflare Worker and SQLite-backed Durable Object. It is intentionally isolated from the existing Python paper-trader Worker.
+This is a separate Cloudflare Worker and SQLite-backed Durable Object. The staging deployment workflow deploys it as `nobitex-realtime-stream` and binds it only to `nobitex-virtual-trader-staging`. It is intentionally isolated from the production Python paper-trader Worker.
 
 ## What it does
 
@@ -42,16 +42,17 @@ node --test realtime/*.test.js
 
 ## Deployment boundary
 
-This sidecar and the Python `/internal/market-watch` handler are committed to this isolated branch but **neither is deployed**. The separate config `realtime/wrangler.jsonc` is intentionally not referenced by the production `wrangler.jsonc`.
+The staging deployment workflow deploys the Python Worker, the separate realtime sidecar, and starts the stream. The production config `wrangler.jsonc` does not reference this sidecar and must remain separate.
 
-Before any deployment:
-1. Confirm Durable Objects availability/pricing on the account.
-2. Create a new staging D1 database, copy `wrangler.staging.template.jsonc` to a deployment config, and replace its database ID with the new staging database ID. Apply migrations only to that staging database.
-3. Deploy the Python Worker with that staging config as `nobitex-virtual-trader-staging`; do not reuse the production D1 database or production Cron.
-4. Set new random `STREAM_CONTROL_TOKEN` and `STREAM_INTERNAL_TOKEN` secrets on the sidecar; set the matching `STREAM_INTERNAL_TOKEN` on the staging Python Worker.
-5. Verify the `PAPER_ENGINE` service binding targets only `nobitex-virtual-trader-staging`.
-6. Deploy the sidecar only after the staging Python Worker is healthy.
-7. Verify actual Nobitex connection, heartbeat, initial market snapshot, reconnect/rotation, authenticated event forwarding, staging D1 persistence, safe notification behavior, and dropped-event metrics.
-8. Only after a separate approval, consider production integration. Do not enable real orders.
+A successful deployment or a connected health response proves only that the Worker started and received market snapshots. It does **not** prove that public trades are arriving, position-watch events are being emitted, or events are reaching the Python paper engine. Before treating realtime execution as operational, verify non-zero trade and position-watch counters, successful event delivery, fresh-price analysis, D1 persistence, and an end-to-end paper exit. A health snapshot with zero trade events is not an end-to-end pass.
 
-No account, wallet, private channel, D1, or exchange order API is used.
+The staging workflow must continue to:
+1. Apply migrations only to the staging D1 database.
+2. Deploy the Python Worker as `nobitex-virtual-trader-staging`; never reuse production D1 or production Cron.
+3. Use separate random `STREAM_CONTROL_TOKEN` and `STREAM_INTERNAL_TOKEN` secrets.
+4. Verify the `PAPER_ENGINE` service binding targets only `nobitex-virtual-trader-staging`.
+5. Deploy the sidecar only after the staging Python Worker is healthy.
+6. Verify real trade publications, position-watch events, authenticated forwarding, D1 persistence, notification behavior, and dropped-event metrics.
+7. Keep production integration separate and do not enable real orders.
+
+No account, wallet, private channel, or exchange order API is used.
