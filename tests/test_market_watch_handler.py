@@ -57,6 +57,10 @@ class FakeMarketClient:
 
 
 class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
+    def test_accepts_position_watch_event_without_entry_authorization(self):
+        event = watch_event(1_800_000_000_000, type="position_watch", stage="position_tick")
+        self.assertEqual(validate_market_watch_event(event, now_ms=1_800_000_000_000), "AAAIRT")
+
     def test_rejects_stale_or_order_authorizing_stream_events(self):
         with self.assertRaises(MarketWatchEventError):
             validate_market_watch_event(watch_event(1_800_000_000_000, timestampMs=1), now_ms=1_800_000_000_000)
@@ -187,6 +191,61 @@ class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["reason"], "market_not_eligible_or_closed")
         self.assertEqual(writes, [])
 
+
+    async def test_position_watch_only_manages_existing_position_and_never_opens_new_one(self):
+        now = 1_800_000_000
+        broker = PaperBroker()
+        entry_book = {
+            "bids": [[11990, 1000]],
+            "asks": [[12010, 1000]],
+        }
+        broker.submit_market_buy(
+            "AAAIRT", entry_book, budget_toman=100000,
+            fee_rate=0, timestamp=now - 100,
+        )
+        state = {
+            "version": 2,
+            "broker_snapshot": broker.snapshot(),
+            "wave_states": {},
+            "last_scanned_symbol": None,
+        }
+        saved = []
+        client = FakeMarketClient()
+
+        async def state_reader(database):
+            return state
+
+        async def state_writer(database, payload):
+            saved.append(payload)
+            return {"saved": True, "version": 3}
+
+        result = await process_market_watch_event(
+            SimpleNamespace(DB=object()),
+            watch_event(now * 1000, type="position_watch", stage="position_tick"),
+            market_client=client,
+            state_reader=state_reader,
+            state_writer=state_writer,
+            analysis_fn=lambda **kwargs: {
+                "status": "ok",
+                "timeframes": {},
+                "setup": {"stage": "buy_confirmed"},
+                "explosive_opportunity": {
+                    "stage": "explosive_entry_candidate", "entry_authorized": True,
+                },
+                "swing_opportunity": {
+                    "stage": "swing_entry_candidate", "entry_authorized": True,
+                },
+            },
+            now=now,
+        )
+        self.assertTrue(result["processed"])
+        self.assertEqual(result["event_type"], "position_watch")
+        self.assertEqual(result["paper_orders_executed"], 0)
+        self.assertEqual(result["open_position_symbols"], ["AAAIRT"])
+        self.assertEqual(len(saved), 1)
+        restored = PaperBroker.restore(saved[0]["broker_snapshot"])
+        self.assertEqual(set(restored.positions), {"AAAIRT"})
+        self.assertEqual(len(restored.orders), len(broker.orders))
 
 if __name__ == "__main__":
     unittest.main()
