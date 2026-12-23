@@ -84,7 +84,8 @@ test("keeps all-market discovery and respects the 450-channel cap with rotating 
   assert.equal(plan.subscribedSymbols[0], "COIN229IRT");
   assert.equal(plan.deferredSymbols.length, 51);
   assert.ok(plan.channels.every(channel => channel.startsWith("public:")));
-  assert.ok(plan.channels.includes("public:trades-coin000-rls"));
+  assert.ok(plan.channels.includes("public:trades-COIN000IRT"));
+  assert.ok(plan.channels.every(channel => !/-rls$/.test(channel)));
   const rotated = buildSubscriptionPlan(markets, { cursor: plan.nextCursor });
   assert.equal(rotated.channels.length, 450);
   assert.ok(rotated.subscribedSymbols.includes(plan.deferredSymbols[0]));
