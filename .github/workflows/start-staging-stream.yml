@@ -80,6 +80,10 @@ jobs:
             exit 1
           fi
 
+          # Independently verify that Nobitex publishes actual public trade
+          # events on the canonical market-symbol channels.
+          node realtime/probe_trade_channels.mjs
+
           for attempt in $(seq 1 24); do
             health_code="$(curl --silent --show-error --max-time 10 -o /tmp/staging-health.json -w '%{http_code}' "$STREAM_URL/health" \
               -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
