@@ -143,6 +143,8 @@ test("emits throttled position-watch events for tracked open positions", () => {
   assert.equal(monitored[0].stage, "position_tick");
   assert.equal(monitored[0].entry_authorized, false);
   assert.equal(monitored[1].timestampMs, base + 5000);
+  assert.equal(pipeline.snapshot().trackedOpenPositionCount, 1);
+  assert.equal(pipeline.snapshot().counters.positionWatchEvents, 2);
 });
 
 
