@@ -236,12 +236,13 @@ class D1PaperRepositoryTests(unittest.TestCase):
                 fee_rate=0, timestamp=701,
             )
             await repo.save(broker, timestamp=702)
-            restored = await D1PaperRepository(self.db).load()
+            restored_repo = D1PaperRepository(self.db)
+            restored = await restored_repo.load()
             trade = restored.closed_trades[0]
             self.assertEqual(trade["strategy"], "explosive")
             self.assertEqual(trade["opened_at"], 700)
             self.assertGreater(Decimal(trade["average_entry_price"]), Decimal("0"))
-            await restored.save(restored, timestamp=703)
+            await restored_repo.save(restored, timestamp=703)
             count = await self.db.prepare("SELECT COUNT(*) AS count FROM closed_trades").first()
             self.assertEqual(count["count"], 1)
         asyncio.run(run())
