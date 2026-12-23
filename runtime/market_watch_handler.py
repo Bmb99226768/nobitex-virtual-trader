@@ -82,6 +82,14 @@ def _fill_messages(actions):
                 f"حد ضرر اولیه: {format_display_number(item.get('stop_price'))} تومان\n"
                 "هیچ سفارش واقعی به نوبیتکس ارسال نشده است."
             )
+        elif action == "monitoring_unavailable":
+            messages.append(
+                f"⚠️ پایش خروج موقعیت — {symbol}\n"
+                "قیمت قابل‌اجرای فروش کل موقعیت از دفتر سفارش قابل محاسبه نبود؛ "
+                "حد ضرر در این نوبت تأیید یا اجرا نشد.\n"
+                f"علت: {item.get('reason') or 'عمق سفارش ناکافی'}\n"
+                "معامله همچنان مجازی است."
+            )
         elif action == "exit_submitted":
             order = item.get("exit_order") or {}
             if float(order.get("filled_quantity") or 0) > 0:
