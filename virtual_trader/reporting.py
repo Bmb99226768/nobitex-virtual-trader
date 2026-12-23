@@ -55,17 +55,42 @@ def _group_metrics(trades):
     }
 
 
-def build_trade_performance_metrics(closed_trades):
-    """Return all-time and per-engine realized net metrics; never mix open P/L."""
+def build_trade_performance_metrics(closed_trades, *, as_of=None, lookback_days=5):
+    """Return all-time and recent net metrics, split by engine; exclude open P/L."""
     trades = list(closed_trades or [])
-    groups = {}
+
+    def summarize(items):
+        groups = {}
+        for trade in items:
+            strategy = str(trade.get("strategy") or "legacy")
+            groups.setdefault(strategy, []).append(trade)
+        return {
+            "overall": _group_metrics(items),
+            "by_engine": {key: _group_metrics(value) for key, value in sorted(groups.items())},
+        }
+
+    timestamp = int(as_of if as_of is not None else datetime.now(timezone.utc).timestamp())
+    days = max(1, int(lookback_days))
+    cutoff = timestamp - days * 86400
+    recent = []
     for trade in trades:
-        strategy = str(trade.get("strategy") or "legacy")
-        groups.setdefault(strategy, []).append(trade)
+        try:
+            closed_at = int(trade.get("timestamp"))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if cutoff <= closed_at <= timestamp:
+            recent.append(trade)
+    all_time = summarize(trades)
+    recent_summary = summarize(recent)
     return {
         "scope": "all_closed_trades",
-        "overall": _group_metrics(trades),
-        "by_engine": {key: _group_metrics(value) for key, value in sorted(groups.items())},
+        **all_time,
+        "last_5_days": {
+            **recent_summary,
+            "from_timestamp": cutoff,
+            "through_timestamp": timestamp,
+            "trades_with_timestamps": len(recent),
+        },
     }
 
 
