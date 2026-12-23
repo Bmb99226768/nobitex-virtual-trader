@@ -144,3 +144,25 @@ test("emits throttled position-watch events for tracked open positions", () => {
   assert.equal(monitored[0].entry_authorized, false);
   assert.equal(monitored[1].timestampMs, base + 5000);
 });
+
+
+test("rechecks an active impulse on a timer even without another price extension", () => {
+  const events = [];
+  const pipeline = new MarketStreamPipeline({ onEvent: event => events.push(event) });
+  const base = 1_800_000_000_000;
+  pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, base);
+  const send = (time, price) => pipeline.handlePublication({
+    channel: "public:trades-aaa-rls",
+    data: { price: String(price * 10), time, type: "buy", volume: "1" },
+  }, time);
+  const prices = [10000, 10010, 10020, 10030, 10040, 10050, 10060, 10100];
+  for (let i = 0; i < prices.length; i += 1) send(base + i * 8000, prices[i]);
+  const first = events.filter(item => item.type === "market_watch");
+  assert.equal(first.length, 1);
+  send(base + 56_000 + 5000, 10100);
+  assert.equal(events.filter(item => item.type === "market_watch").length, 1);
+  send(base + 56_000 + 15_000, 10100);
+  const refreshed = events.filter(item => item.type === "market_watch");
+  assert.equal(refreshed.length, 2);
+  assert.equal(refreshed[1].recheck, true);
+});
