@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/realtime-market-stream-runtime
+      - "fix/**"
   pull_request:
     branches:
       - fix/explosive-watch-calibration

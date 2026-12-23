@@ -40,7 +40,7 @@ class FakeD1:
         self.connection = sqlite3.connect(":memory:")
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
-        for migration in ("0001_init.sql", "0002_paper_broker_persistence.sql", "0003_scan_cursor.sql", "0004_historical_candles.sql", "0005_position_recovery_metadata.sql"):
+        for migration in ("0001_init.sql", "0002_paper_broker_persistence.sql", "0003_scan_cursor.sql", "0004_historical_candles.sql", "0005_position_recovery_metadata.sql", "0006_closed_trade_strategy.sql"):
             sql = (ROOT / "migrations" / migration).read_text(encoding="utf-8")
             self.connection.executescript(sql)
 
@@ -109,6 +109,7 @@ class D1PaperRepositoryTests(unittest.TestCase):
                 fee_rate=0, timestamp=200,
             )
             position = broker.positions["ABCIRT"]
+            position.strategy = "explosive"
             position.stop_price = Decimal("95")
             position.high_watermark = Decimal("120")
             position.trailing_active = True
@@ -145,6 +146,8 @@ class D1PaperRepositoryTests(unittest.TestCase):
             final = await final_repo.load()
             self.assertEqual(len(final.closed_trades), 1)
             self.assertEqual(final.closed_trades[0]["partial_exit_count"], 1)
+            self.assertEqual(final.closed_trades[0]["strategy"], "explosive")
+            self.assertEqual(final.closed_trades[0]["opened_at"], 200)
             self.assertEqual(Decimal(final.closed_trades[0]["quantity"]), initial_qty)
             self.assertNotIn("ABCIRT", final.positions)
         asyncio.run(run())
@@ -213,6 +216,37 @@ class D1PaperRepositoryTests(unittest.TestCase):
             self.assertEqual(recovered.stop_price, Decimal("112"))
         asyncio.run(run())
 
+
+    def test_closed_trade_engine_and_open_time_survive_repository_restart(self):
+        async def run():
+            repo = D1PaperRepository(self.db)
+            broker = await repo.load()
+            broker.submit_market_buy(
+                "WAVEIRT", book(), budget_toman=100000,
+                fee_rate=0, timestamp=700,
+            )
+            broker.positions["WAVEIRT"].strategy = "explosive"
+            sell_book = {
+                "bids": [[102, 1000], [101, 1000]],
+                "asks": [[103, 1000], [104, 1000]],
+            }
+            broker.submit_market_sell(
+                "WAVEIRT", sell_book,
+                quantity=broker.positions["WAVEIRT"].quantity,
+                fee_rate=0, timestamp=701,
+            )
+            await repo.save(broker, timestamp=702)
+            restored_repo = D1PaperRepository(self.db)
+            restored = await restored_repo.load()
+            trade = restored.closed_trades[0]
+            self.assertEqual(trade["strategy"], "explosive")
+            self.assertEqual(trade["opened_at"], 700)
+            self.assertGreater(Decimal(trade["average_entry_price"]), Decimal("0"))
+            await restored_repo.save(restored, timestamp=703)
+            count = await self.db.prepare("SELECT COUNT(*) AS count FROM closed_trades").first()
+            self.assertEqual(count["count"], 1)
+        asyncio.run(run())
+
     def test_wave_alert_state_survives_repository_restart(self):
         async def run():
             repo = D1PaperRepository(self.db)
@@ -249,6 +283,38 @@ class D1PaperRepositoryTests(unittest.TestCase):
                     await next_repo.load(), timestamp=501,
                     last_scanned_symbol="PONSUSDT",
                 )
+        asyncio.run(run())
+
+
+    def test_legacy_closed_trade_key_survives_new_attribution_columns_without_duplicate(self):
+        async def run():
+            repo = D1PaperRepository(self.db)
+            broker = await repo.load()
+            broker.submit_market_buy(
+                "OLDIRT", book(), budget_toman=100000,
+                fee_rate=0, timestamp=800,
+            )
+            broker.submit_market_sell(
+                "OLDIRT", {
+                    "bids": [[102, 1000], [101, 1000]],
+                    "asks": [[103, 1000], [104, 1000]],
+                },
+                quantity=broker.positions["OLDIRT"].quantity,
+                fee_rate=0, timestamp=801,
+            )
+            await repo.save(broker, timestamp=802)
+            await self.db.prepare(
+                "UPDATE closed_trades SET trade_key = ?, strategy = ?, "
+                "opened_at = NULL, average_entry_price_toman = ?"
+            ).bind("legacy-key-from-old-schema", "legacy", "0").run()
+            self.db.connection.commit()
+            restored_repo = D1PaperRepository(self.db)
+            restored = await restored_repo.load()
+            await restored_repo.save(restored, timestamp=803)
+            count = await self.db.prepare(
+                "SELECT COUNT(*) AS count FROM closed_trades"
+            ).first()
+            self.assertEqual(count["count"], 1)
         asyncio.run(run())
 
 

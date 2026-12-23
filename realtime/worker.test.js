@@ -71,6 +71,9 @@ function push(channel, data, offset) {
 test("Durable Object authenticates control, starts public stream, queues watch events and acknowledges them", async () => {
   FakeSocket.instances = [];
   const previous = globalThis.WebSocket;
+  const previousNow = Date.now;
+  let fakeNow = previousNow();
+  Date.now = () => fakeNow;
   globalThis.WebSocket = FakeSocket;
   try {
     const ctx = context();
@@ -80,8 +83,16 @@ test("Durable Object authenticates control, starts public stream, queues watch e
       STREAM_INTERNAL_TOKEN: "internal",
       PAPER_ENGINE: {
         async fetch(request) {
+          if (request.method === "GET") {
+            return new Response(JSON.stringify({ ok: true, open_position_symbols: [] }), {
+              status: 200, headers: { "content-type": "application/json" },
+            });
+          }
           forwarded.push(await request.json());
-          return new Response(JSON.stringify({ ok: true, processed: true, paper_orders_executed: 0 }), {
+          return new Response(JSON.stringify({
+            ok: true, processed: true, paper_orders_executed: 0,
+            open_position_symbols: ["AAAIRT"],
+          }), {
             status: 200, headers: { "content-type": "application/json" },
           });
         },
@@ -128,8 +139,21 @@ test("Durable Object authenticates control, starts public stream, queues watch e
     assert.equal(forwarded.length, 1);
     assert.equal(forwarded[0].entry_authorized, false);
 
+    fakeNow += 6000;
+    socket.message(push("public:trades-AAAIRT", {
+      price: "100900", time: fakeNow, type: "sell", volume: "1",
+    }, 20));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(forwarded.length, 2);
+    assert.equal(forwarded[1].type, "position_watch");
+    assert.equal(forwarded[1].stage, "position_tick");
+    assert.equal(forwarded[1].entry_authorized, false);
+
+    const latestRead = await coordinator.fetch(request("/events?after=0&limit=10"));
+    const latestPayload = await latestRead.json();
+    assert.equal(latestPayload.events.length, 2);
     const ack = await coordinator.fetch(request("/ack", {
-      method: "POST", body: { through_sequence: payload.events[0].sequence },
+      method: "POST", body: { through_sequence: latestPayload.events.at(-1).sequence },
     }));
     assert.equal(ack.status, 200);
     const empty = await coordinator.fetch(request("/events"));
@@ -141,6 +165,7 @@ test("Durable Object authenticates control, starts public stream, queues watch e
   } finally {
     if (previous === undefined) delete globalThis.WebSocket;
     else globalThis.WebSocket = previous;
+    Date.now = previousNow;
   }
 });
 

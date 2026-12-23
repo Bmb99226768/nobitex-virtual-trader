@@ -177,6 +177,30 @@ class Default(WorkerEntrypoint):
             except RuntimeControlError:
                 return _json_response({"ok": False, "error": "runtime_control_unavailable"}, 503)
 
+        if path in {"/internal/stream-priorities", "/internal/stream-priorities/"}:
+            if request.method != "GET":
+                return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
+            token = str(getattr(self.env, "STREAM_INTERNAL_TOKEN", "") or "")
+            supplied = str(request.headers.get("Authorization", "") or "")
+            expected = f"Bearer {token}" if token else ""
+            if not token or not hmac.compare_digest(supplied, expected):
+                return _json_response({"ok": False, "error": "unauthorized"}, 401)
+            database = getattr(self.env, "DB", None)
+            if database is None:
+                return _json_response({"ok": False, "error": "d1_not_configured"}, 503)
+            try:
+                state = await read_persistent_state(database)
+                snapshot = state.get("broker_snapshot") or {}
+                symbols = sorted((snapshot.get("positions") or {}).keys())
+                return _json_response({
+                    "ok": True, "open_position_symbols": symbols,
+                    "max_open_positions": snapshot.get("max_positions", 3),
+                    "trading_enabled": False,
+                })
+            except Exception as exc:
+                print(f"Stream priority read failed: {type(exc).__name__}")
+                return _json_response({"ok": False, "error": "stream_priority_unavailable"}, 503)
+
         if path in {"/internal/market-watch", "/internal/market-watch/"}:
             if request.method != "POST":
                 return _json_response({"ok": False, "error": "method_not_allowed"}, 405)

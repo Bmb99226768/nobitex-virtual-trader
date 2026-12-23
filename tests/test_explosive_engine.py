@@ -160,5 +160,23 @@ class ExplosiveExitTests(unittest.TestCase):
         self.assertEqual(result["action"], "protect_profit")
 
 
+    def test_confirmed_reversal_exits_before_position_reaches_profit_protection_threshold(self):
+        result = evaluate_explosive_exit(
+            entry_price=100, current_price=99.0, peak_price=101.0,
+            return_5m_percent=-1.0, orderbook_imbalance=0.6,
+            below_micro_support=False,
+        )
+        self.assertEqual(result["action"], "exit_all")
+        self.assertEqual(result["reversal_signals"], 2)
+        self.assertLess(result["peak_gain_percent"], 3.2)
+
+    def test_single_reversal_signal_does_not_force_early_exit(self):
+        result = evaluate_explosive_exit(
+            entry_price=100, current_price=99.0, peak_price=101.0,
+            return_5m_percent=-1.0, orderbook_imbalance=0.9,
+            below_micro_support=False,
+        )
+        self.assertEqual(result["action"], "hold")
+
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,7 @@ from runtime.scan_cycle import run_scan_cycle
 from virtual_trader.bale import format_display_number
 from virtual_trader.paper_broker import PaperBroker
 from virtual_trader.paper_execution import PaperExecutionConfig, execute_paper_cycle
+from virtual_trader.reporting import build_trade_performance_metrics
 
 
 class RunnerError(RuntimeError):
@@ -403,6 +404,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "paper_actions": execution["actions"],
         "entry_capacity_rejections": execution.get("entry_capacity_rejections", []),
         "paper_execution_errors": execution["errors"],
+        "trade_performance": build_trade_performance_metrics(broker.closed_trades, as_of=timestamp),
         "risk_percent_per_trade": execution["risk_percent_per_trade"],
         "risk_budget_per_trade_toman": execution["risk_budget_per_trade_toman"],
         "assumed_fee_rate_per_side": execution["assumed_fee_rate_per_side"],

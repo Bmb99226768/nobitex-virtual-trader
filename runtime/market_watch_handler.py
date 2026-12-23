@@ -7,7 +7,10 @@ remain authoritative.
 from __future__ import annotations
 
 import asyncio
+import math
 import time
+from decimal import Decimal, InvalidOperation
+from types import SimpleNamespace
 
 from market_data.cloudflare_worker import CloudflareNobitexPublicMarketData
 from market_data.nobitex_public import MarketDataError
@@ -28,13 +31,15 @@ class MarketWatchEventError(ValueError):
 def validate_market_watch_event(payload, *, now_ms=None, max_age_ms=120_000):
     if not isinstance(payload, dict):
         raise MarketWatchEventError("event must be an object")
-    if payload.get("type") != "market_watch":
-        raise MarketWatchEventError("only market_watch events are accepted")
+    event_type = payload.get("type")
+    if event_type not in {"market_watch", "position_watch"}:
+        raise MarketWatchEventError("unsupported realtime event type")
     symbol = str(payload.get("symbol") or "").upper()
     if not symbol.endswith("IRT") or not symbol[:-3].isalnum():
         raise MarketWatchEventError("symbol must be a Nobitex IRT market")
-    if payload.get("stage") not in {"early_watch", "surge_watch"}:
-        raise MarketWatchEventError("unsupported watch stage")
+    allowed_stages = {"early_watch", "surge_watch"} if event_type == "market_watch" else {"position_tick"}
+    if payload.get("stage") not in allowed_stages:
+        raise MarketWatchEventError("unsupported realtime stage")
     if payload.get("entry_authorized") is not False:
         raise MarketWatchEventError("stream events cannot authorize entries")
     sequence = payload.get("sequence")
@@ -43,6 +48,13 @@ def validate_market_watch_event(payload, *, now_ms=None, max_age_ms=120_000):
     timestamp_ms = payload.get("timestampMs")
     if not isinstance(timestamp_ms, int) or isinstance(timestamp_ms, bool) or timestamp_ms <= 0:
         raise MarketWatchEventError("timestampMs must be a positive integer")
+    if event_type == "position_watch":
+        try:
+            live_price = float(payload.get("lastPriceToman"))
+        except (TypeError, ValueError, OverflowError):
+            raise MarketWatchEventError("position tick requires a valid lastPriceToman")
+        if not math.isfinite(live_price) or live_price <= 0:
+            raise MarketWatchEventError("position tick requires a positive lastPriceToman")
     current_ms = int(time.time() * 1000 if now_ms is None else now_ms)
     if timestamp_ms > current_ms + 30_000:
         raise MarketWatchEventError("event timestamp is in the future")
@@ -57,7 +69,7 @@ async def _stream_event_already_processed(database, stream_event_id):
         return False
     statement = prepare(
         "SELECT id FROM runtime_events "
-        "WHERE event_type = 'realtime_market_watch' "
+        "WHERE event_type IN ('realtime_market_watch', 'realtime_position_watch') "
         "AND json_extract(payload_json, '$.stream_event_id') = ? LIMIT 1"
     ).bind(stream_event_id)
     row = await statement.first()
@@ -79,6 +91,14 @@ def _fill_messages(actions):
                 f"میانگین اجرا: {format_display_number(item.get('average_fill_price'))} تومان\n"
                 f"حد ضرر اولیه: {format_display_number(item.get('stop_price'))} تومان\n"
                 "هیچ سفارش واقعی به نوبیتکس ارسال نشده است."
+            )
+        elif action == "monitoring_unavailable" and item.get("notify_user") is True:
+            messages.append(
+                f"⚠️ پایش خروج موقعیت — {symbol}\n"
+                "قیمت قابل‌اجرای فروش کل موقعیت از دفتر سفارش قابل محاسبه نبود؛ "
+                "حد ضرر در این نوبت تأیید یا اجرا نشد.\n"
+                f"علت: {item.get('reason') or 'عمق سفارش ناکافی'}\n"
+                "معامله همچنان مجازی است."
             )
         elif action == "exit_submitted":
             order = item.get("exit_order") or {}
@@ -122,8 +142,10 @@ async def process_market_watch_event(
     database = getattr(env, "DB", None)
     if database is None:
         raise RuntimeError("D1 binding is not configured")
+    event_type = str(payload["type"])
+    position_only = event_type == "position_watch"
     sequence = int(payload["sequence"])
-    stream_event_id = f"nobitex-realtime:{sequence}:{symbol}:{payload['timestampMs']}"
+    stream_event_id = f"nobitex-realtime:{event_type}:{sequence}:{symbol}:{payload['timestampMs']}"
     if await _stream_event_already_processed(database, stream_event_id):
         return {
             "processed": True, "duplicate": True, "reason": "already_processed",
@@ -133,14 +155,30 @@ async def process_market_watch_event(
 
     state = await state_reader(database)
     broker = PaperBroker.restore(state["broker_snapshot"])
-    client = market_client or CloudflareNobitexPublicMarketData()
-    markets = await client.get_toman_markets()
-    market = next((item for item in markets if item.symbol == symbol), None)
-    if market is None:
+    if position_only and symbol not in broker.positions:
         return {
-            "processed": False, "reason": "market_not_eligible_or_closed",
-            "symbol": symbol, "entry_authorized": False,
+            "processed": True, "reason": "position_not_open",
+            "symbol": symbol, "open_position_symbols": list(broker.positions),
+            "paper_orders_executed": 0, "trading_enabled": False,
+            "entry_authorized": False,
         }
+    client = market_client or CloudflareNobitexPublicMarketData()
+    if position_only:
+        market = SimpleNamespace(
+            symbol=symbol,
+            price_toman=Decimal(str(payload["lastPriceToman"])),
+            day_change_percent=Decimal("0"),
+        )
+        eligible_market_count = 1
+    else:
+        markets = await client.get_toman_markets()
+        market = next((item for item in markets if item.symbol == symbol), None)
+        if market is None:
+            return {
+                "processed": False, "reason": "market_not_eligible_or_closed",
+                "symbol": symbol, "entry_authorized": False,
+            }
+        eligible_market_count = len(markets)
 
     candles_5m, candles_1h, candles_4h, book = await asyncio.gather(
         client.get_candles(symbol, "5", count=250),
@@ -158,32 +196,46 @@ async def process_market_watch_event(
         symbol=symbol,
     )
     book_summary = _book_for_strategy(book)
-    ordinary = score_opportunity(
-        symbol=symbol,
-        price_toman=market.price_toman,
-        day_change_percent=market.day_change_percent,
-        analysis=analysis,
-        order_book=book_summary,
-    )
+    if position_only:
+        ordinary = {"stage": "watch", "entry_authorized": False,
+                    "reasons": ["رویداد فقط برای مدیریت موقعیت باز است؛ ورود جدید ممنوع است"]}
+    else:
+        ordinary = score_opportunity(
+            symbol=symbol,
+            price_toman=market.price_toman,
+            day_change_percent=market.day_change_percent,
+            analysis=analysis,
+            order_book=book_summary,
+        )
     wave_states = dict(state.get("wave_states") or {})
-    wave_result = wave_classifier(
-        symbol, analysis, wave_states.get(symbol), now=now_seconds
-    )
-    wave_states[symbol] = wave_result["state"]
+    if position_only:
+        wave_result = {"state": wave_states.get(symbol, {}), "alert": None}
+        ordinary = {"stage": "watch", "entry_authorized": False,
+                    "reasons": ["رویداد فقط برای مدیریت موقعیت باز است؛ ورود جدید ممنوع است"]}
+        explosive_opportunity = {"stage": "watch", "entry_authorized": False}
+        swing_opportunity = {"stage": "watch", "entry_authorized": False}
+    else:
+        wave_result = wave_classifier(
+            symbol, analysis, wave_states.get(symbol), now=now_seconds
+        )
+        wave_states[symbol] = wave_result["state"]
+        explosive_opportunity = analysis.get("explosive_opportunity") or {}
+        swing_opportunity = analysis.get("swing_opportunity") or {}
     row = {
         "symbol": symbol,
         "price_toman": format(market.price_toman, "f"),
         "day_change_percent": format(market.day_change_percent, "f"),
         "analysis_status": analysis.get("status"),
         "ordinary_opportunity": ordinary,
-        "explosive_opportunity": analysis.get("explosive_opportunity") or {},
-        "wave_state": wave_states[symbol],
+        "explosive_opportunity": explosive_opportunity,
+        "swing_opportunity": swing_opportunity,
+        "wave_state": wave_states.get(symbol, {}),
         "analysis": analysis,
         "order_book": book_summary,
     }
     scan_result = {
         "timestamp": now_seconds,
-        "eligible_market_count": len(markets),
+        "eligible_market_count": eligible_market_count,
         "selected_market_count": 1,
         "scanned_market_count": 1,
         "failed_market_count": 0,
@@ -198,15 +250,25 @@ async def process_market_watch_event(
     execution = execute_paper_cycle(
         broker, scan_result, timestamp=now_seconds,
         config=paper_config or PaperExecutionConfig(),
+        manage_symbols=[symbol],
     )
+    # Do not flood Bale with the same data-depth warning every few seconds.
+    for action in execution.get("actions", []):
+        if action.get("action") == "monitoring_unavailable":
+            wave_state = dict(wave_states.get(symbol) or {})
+            last_warning = int(wave_state.get("last_position_monitor_warning_at") or 0)
+            action["notify_user"] = now_seconds - last_warning >= 60
+            if action["notify_user"]:
+                wave_state["last_position_monitor_warning_at"] = now_seconds
+                wave_states[symbol] = wave_state
     saved = await state_writer(database, {
         "expected_version": int(state["version"]),
         "timestamp": now_seconds,
         "broker_snapshot": broker.snapshot(),
         "wave_states": wave_states,
         "last_scanned_symbol": state.get("last_scanned_symbol"),
-        "event_type": "realtime_market_watch",
-        "event_metadata": {"stream_event_id": stream_event_id, "symbol": symbol},
+        "event_type": "realtime_position_watch" if position_only else "realtime_market_watch",
+        "event_metadata": {"stream_event_id": stream_event_id, "symbol": symbol, "event_type": event_type},
     })
     if saved.get("saved") is not True:
         return {
@@ -235,6 +297,7 @@ async def process_market_watch_event(
     return {
         "processed": True,
         "symbol": symbol,
+        "event_type": event_type,
         "event_stage": payload.get("stage"),
         "analysis_status": analysis.get("status"),
         "ordinary_stage": ordinary.get("stage"),
@@ -246,6 +309,7 @@ async def process_market_watch_event(
         "bale_messages_sent": sent,
         "bale_messages_failed": failed,
         "state_version": saved.get("version"),
+        "open_position_symbols": list(broker.positions),
         "trading_enabled": False,
         "entry_authorized": False,
     }

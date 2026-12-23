@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from virtual_trader.paper_broker import PaperBroker
@@ -54,6 +55,30 @@ def _rows(value: Any) -> list[dict]:
 def _stable_key(value: dict) -> str:
     payload = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _stable_trade_key(trade: dict) -> str:
+    # Keep the identity independent of attribution fields added by later
+    # migrations, so pre-migration closed trades remain deduplicated.
+    def decimal_text(value):
+        try:
+            number = Decimal(str(value))
+            return format(number.normalize(), "f") if number.is_finite() else "0"
+        except (InvalidOperation, TypeError, ValueError):
+            return "0"
+
+    stable = {
+        "symbol": str(trade.get("symbol") or "").upper(),
+        "quantity": decimal_text(trade.get("quantity")),
+        "gross_proceeds_toman": decimal_text(trade.get("gross_proceeds_toman")),
+        "net_proceeds_toman": decimal_text(trade.get("net_proceeds_toman")),
+        "allocated_entry_cost_toman": decimal_text(trade.get("allocated_entry_cost_toman")),
+        "realized_pnl_toman": decimal_text(trade.get("realized_pnl_toman")),
+        "exit_fees_toman": decimal_text(trade.get("exit_fees_toman")),
+        "partial_exit_count": int(trade.get("partial_exit_count") or 0),
+        "timestamp": int(trade.get("timestamp") or 0),
+    }
+    return _stable_key(stable)
 
 
 def _legacy_default(value, fallback: str) -> str:
@@ -160,6 +185,9 @@ class D1PaperRepository:
         for row in trades_rows:
             closed_trades.append({
                 "symbol": row["symbol"], "quantity": row["quantity"],
+                "strategy": row.get("strategy") or "legacy",
+                "average_entry_price": row.get("average_entry_price_toman") or "0",
+                "opened_at": int(row["opened_at"]) if row.get("opened_at") is not None else 0,
                 "gross_proceeds_toman": row["gross_proceeds_toman"],
                 "net_proceeds_toman": row["net_proceeds_toman"],
                 "allocated_entry_cost_toman": row["allocated_entry_cost_toman"],
@@ -183,7 +211,7 @@ class D1PaperRepository:
         self.version = int(portfolio["version"])
         self._known_orders = {key: dict(value) for key, value in orders.items()}
         self._known_fill_keys = {_stable_key(value) for value in fills}
-        self._known_trade_keys = {_stable_key(value) for value in closed_trades}
+        self._known_trade_keys = {_stable_trade_key(value) for value in closed_trades}
         try:
             return PaperBroker.restore(snapshot)
         except Exception as exc:
@@ -331,7 +359,7 @@ class D1PaperRepository:
 
         new_trade_keys = set()
         for trade in trades:
-            key = _stable_key(trade)
+            key = _stable_trade_key(trade)
             if key in self._known_trade_keys:
                 continue
             new_trade_keys.add(key)
@@ -339,13 +367,14 @@ class D1PaperRepository:
                 "INSERT OR IGNORE INTO closed_trades "
                 "(symbol, quantity, gross_proceeds_toman, net_proceeds_toman, "
                 "allocated_entry_cost_toman, realized_pnl_toman, opened_at, closed_at, "
-                "exit_fees_toman, partial_exit_count, trade_key) "
-                "VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)"
+                "exit_fees_toman, partial_exit_count, trade_key, strategy, average_entry_price_toman) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             ).bind(
                 trade["symbol"], trade["quantity"], trade["gross_proceeds_toman"],
                 trade["net_proceeds_toman"], trade["allocated_entry_cost_toman"],
-                trade["realized_pnl_toman"], int(trade["timestamp"]),
+                trade["realized_pnl_toman"], int(trade.get("opened_at") or 0), int(trade["timestamp"]),
                 trade.get("exit_fees_toman", "0"), int(trade.get("partial_exit_count", 0)), key,
+                str(trade.get("strategy") or "legacy"), trade.get("average_entry_price", "0"),
             ))
 
         cursor_changed = False

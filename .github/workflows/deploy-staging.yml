@@ -37,6 +37,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Run realtime stream tests before staging deployment
+        run: node --test realtime/*.test.js
+
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
 

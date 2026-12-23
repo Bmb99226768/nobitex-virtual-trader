@@ -106,7 +106,8 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertEqual(report["paper_orders_executed"], 1)
         self.assertEqual(report["actions"][0]["action"], "exit_submitted")
         self.assertEqual(report["actions"][0]["stop_guard"], "hard_stop_before_atr")
-        self.assertEqual(report["actions"][0]["stop_trigger_price"], 90.0)
+        self.assertEqual(report["actions"][0]["stop_trigger_price"], 89.0)
+        self.assertEqual(report["actions"][0]["stop_trigger_source"], "full_position_bid_vwap")
         self.assertLess(float(report["actions"][0]["realized_pnl_toman"]), 0)
         self.assertLess(float(report["actions"][0]["realized_pnl_percent"]), 0)
         self.assertGreater(float(report["actions"][0]["exit_fees_toman"]), 0)
@@ -208,7 +209,7 @@ class PaperExecutionTests(unittest.TestCase):
             explosive_assessment={
                 "stage": "explosive_candidate",
                 "score": 5,
-                "returns": {"10m": 1.2, "15m": 2.0},
+                "returns": {"5m": 0.8, "10m": 1.2, "15m": 2.0},
             },
             order_book={"spread_percent": 0.1},
         )
@@ -312,6 +313,55 @@ class PaperExecutionTests(unittest.TestCase):
             ["DOGEIRT", "DOTIRT", "SUIIRT"],
         )
 
+
+    def test_hard_stop_uses_executable_bid_vwap_when_last_trade_is_above_stop(self):
+        broker = PaperBroker()
+        entry_book = {
+            "bids": [{"price_toman": "11990", "quantity": "10000"}],
+            "asks": [{"price_toman": "12010", "quantity": "10000"}],
+        }
+        broker.submit_market_buy(
+            "AAAIRT", entry_book, budget_toman=500000,
+            fee_rate=0, timestamp=1,
+        )
+        position = broker.positions["AAAIRT"]
+        position.stop_price = Decimal("10000")
+        row = market_row("watch")
+        row["price_toman"] = "10100"
+        row["order_book"] = {
+            "spread_percent": 0.2,
+            "bids": [{"price_toman": "9900", "quantity": "10000"}],
+            "asks": [{"price_toman": "10110", "quantity": "10000"}],
+        }
+        report = execute_paper_cycle(broker, {"results": [row]}, timestamp=2)
+        self.assertNotIn("AAAIRT", broker.positions)
+        self.assertEqual(report["actions"][0]["stop_trigger_source"], "full_position_bid_vwap")
+        self.assertEqual(report["actions"][0]["last_trade_price_at_trigger"], 10100.0)
+        self.assertEqual(report["actions"][0]["stop_trigger_price"], 9900.0)
+
+    def test_hard_stop_reports_unavailable_when_full_position_bid_depth_is_insufficient(self):
+        broker = PaperBroker()
+        entry_book = {
+            "bids": [{"price_toman": "11990", "quantity": "10000"}],
+            "asks": [{"price_toman": "12010", "quantity": "10000"}],
+        }
+        broker.submit_market_buy(
+            "AAAIRT", entry_book, budget_toman=500000,
+            fee_rate=0, timestamp=1,
+        )
+        position = broker.positions["AAAIRT"]
+        position.stop_price = Decimal("10000")
+        row = market_row("watch")
+        row["price_toman"] = "9900"
+        row["order_book"] = {
+            "spread_percent": 0.2,
+            "bids": [{"price_toman": "9900", "quantity": "0.01"}],
+            "asks": [{"price_toman": "9910", "quantity": "10000"}],
+        }
+        report = execute_paper_cycle(broker, {"results": [row]}, timestamp=2)
+        self.assertIn("AAAIRT", broker.positions)
+        self.assertEqual(report["actions"][0]["action"], "monitoring_unavailable")
+        self.assertEqual(report["errors"][0]["error"], "insufficient_executable_bid_depth")
 
 if __name__ == "__main__":
     unittest.main()

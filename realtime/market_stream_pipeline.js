@@ -4,6 +4,8 @@ import {
 
 const TRADE_RETENTION_MS = 10 * 60 * 1000;
 const ALERT_COOLDOWN_MS = 3 * 60 * 1000;
+const POSITION_CHECK_INTERVAL_MS = 5 * 1000;
+const WATCH_RECHECK_INTERVAL_MS = 15 * 1000;
 
 function channelSymbol(channel, prefix) {
   if (typeof channel !== "string" || !channel.startsWith(prefix)) return null;
@@ -51,8 +53,33 @@ export class MarketStreamPipeline {
     this.dynamicChannels = new Set();
     this.latestCandles = new Map();
     this.lastAlert = new Map();
+    this.lastPositionWatch = new Map();
     this.plan = { channels: ["public:market-stats-all"], subscribedSymbols: [], deferredSymbols: [] };
-    this.counters = { statsSnapshots: 0, trades: 0, candles: 0, malformed: 0, watchEvents: 0 };
+    this.counters = { statsSnapshots: 0, trades: 0, candles: 0, malformed: 0, watchEvents: 0, positionWatchEvents: 0 };
+  }
+
+  setPrioritySymbols(symbols = []) {
+    const next = [...new Set((symbols || [])
+      .map(value => String(value || "").toUpperCase())
+      .filter(value => /^[A-Z0-9]+IRT$/.test(value)))];
+    this.prioritySymbols = next;
+    const subscriptionMarkets = [...this.markets.values()];
+    for (const symbol of this.prioritySymbols) {
+      if (!subscriptionMarkets.some(item => item.symbol === symbol)) {
+        subscriptionMarkets.push({ symbol, eligible: true });
+      } else {
+        for (const item of subscriptionMarkets) {
+          if (item.symbol === symbol) item.eligible = true;
+        }
+      }
+    }
+    this.plan = buildSubscriptionPlan(subscriptionMarkets, {
+      maxChannels: this.maxChannels,
+      prioritySymbols: this.prioritySymbols,
+      cursor: this.cursor,
+    });
+    this.onChannels(this.plan.channels, this.plan);
+    return [...this.prioritySymbols];
   }
 
   handlePublication(publication, nowMs = this.clock()) {
@@ -60,7 +87,15 @@ export class MarketStreamPipeline {
     if (channel === "public:market-stats-all") {
       const markets = parseMarketStatsAll(publication.data);
       this.markets = new Map(markets.filter(item => item.eligible).map(item => [item.symbol, item]));
-      this.plan = buildSubscriptionPlan(markets, {
+      const subscriptionMarkets = markets.map(item =>
+        this.prioritySymbols.includes(item.symbol) ? { ...item, eligible: true } : item
+      );
+      for (const symbol of this.prioritySymbols) {
+        if (!subscriptionMarkets.some(item => item.symbol === symbol)) {
+          subscriptionMarkets.push({ symbol, eligible: true });
+        }
+      }
+      this.plan = buildSubscriptionPlan(subscriptionMarkets, {
         maxChannels: this.maxChannels,
         prioritySymbols: this.prioritySymbols,
         cursor: this.cursor,
@@ -120,6 +155,23 @@ export class MarketStreamPipeline {
   }
 
   _evaluateTradeWindow(symbol, trades, nowMs) {
+    if (this.prioritySymbols.includes(symbol)) {
+      const previous = this.lastPositionWatch.get(symbol) || 0;
+      if (nowMs - previous >= POSITION_CHECK_INTERVAL_MS) {
+        this.lastPositionWatch.set(symbol, nowMs);
+        this.counters.positionWatchEvents += 1;
+        const positionEvent = {
+          type: "position_watch",
+          stage: "position_tick",
+          symbol,
+          timestampMs: nowMs,
+          lastPriceToman: trades[trades.length - 1].priceToman,
+          entry_authorized: false,
+          reason: "معامله زنده برای پایش حد ضرر و خروج موقعیت باز",
+        };
+        this.onEvent(positionEvent);
+      }
+    }
     const r60 = windowReturn(trades, nowMs, 60_000);
     const r180 = windowReturn(trades, nowMs, 180_000);
     const r300 = windowReturn(trades, nowMs, 300_000);
@@ -153,8 +205,12 @@ export class MarketStreamPipeline {
 
     const prior = this.lastAlert.get(symbol);
     const strongestReturn = Math.max(r60 ?? -Infinity, r180 ?? -Infinity, r300 ?? -Infinity);
-    if (prior && nowMs - prior.timestampMs < ALERT_COOLDOWN_MS &&
-        strongestReturn < prior.strongestReturn + 0.8) {
+    const lastAlertAt = prior?.lastAlertAt ?? prior?.timestampMs ?? 0;
+    const lastEvaluationAt = prior?.lastEvaluationAt ?? prior?.timestampMs ?? 0;
+    const stronger = !prior || strongestReturn >= prior.strongestReturn + 0.8;
+    const recheckDue = Boolean(prior && nowMs - lastEvaluationAt >= WATCH_RECHECK_INTERVAL_MS);
+    const cooldownExpired = !prior || nowMs - lastAlertAt >= ALERT_COOLDOWN_MS;
+    if (prior && !stronger && !recheckDue && !cooldownExpired) {
       return { type: "watch_suppressed_cooldown", symbol, stage };
     }
     const event = {
@@ -162,6 +218,7 @@ export class MarketStreamPipeline {
       stage,
       symbol,
       timestampMs: nowMs,
+      recheck: Boolean(prior && !stronger && !cooldownExpired),
       lastPriceToman: trades[trades.length - 1].priceToman,
       returnsPercent: {
         "1m": r60 === null ? null : Number(r60.toFixed(3)),
@@ -177,7 +234,11 @@ export class MarketStreamPipeline {
         : "شتاب قیمت همراه با افزایش فعالیت معاملات و غلبه نسبی خرید؛ نیازمند تأیید موتور اصلی",
     };
     this._subscribeCandidateCandle(symbol);
-    this.lastAlert.set(symbol, { timestampMs: nowMs, strongestReturn });
+    this.lastAlert.set(symbol, {
+      lastAlertAt: stronger || cooldownExpired ? nowMs : lastAlertAt,
+      strongestReturn: Math.max(prior?.strongestReturn ?? -Infinity, strongestReturn),
+      lastEvaluationAt: nowMs,
+    });
     this.counters.watchEvents += 1;
     this.onEvent(event);
     return event;
@@ -198,6 +259,7 @@ export class MarketStreamPipeline {
   snapshot() {
     return {
       eligibleMarketCount: this.markets.size,
+      trackedOpenPositionCount: this.prioritySymbols.length,
       subscribedSymbolCount: this.plan.subscribedSymbols.length,
       deferredSymbols: [...this.plan.deferredSymbols],
       channels: [...this.plan.channels, ...this.dynamicChannels],

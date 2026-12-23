@@ -120,3 +120,65 @@ test("rejects stale trades and out-of-order candle updates", () => {
   }, nowMs);
   assert.equal(older.type, "ignored_out_of_order_candle");
 });
+
+
+test("emits throttled position-watch events for tracked open positions", () => {
+  const events = [];
+  const pipeline = new MarketStreamPipeline({
+    onEvent: event => events.push(event),
+    clock: () => 1_800_000_000_000,
+  });
+  pipeline.setPrioritySymbols(["AAAIRT"]);
+  const base = 1_800_000_000_000;
+  pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, base);
+  const trade = (time, price) => pipeline.handlePublication({
+    channel: "public:trades-aaa-rls",
+    data: { price: String(price * 10), time, type: "sell", volume: "1" },
+  }, time);
+  trade(base, 10000);
+  trade(base + 1000, 9990);
+  trade(base + 5000, 9980);
+  const monitored = events.filter(item => item.type === "position_watch");
+  assert.equal(monitored.length, 2);
+  assert.equal(monitored[0].stage, "position_tick");
+  assert.equal(monitored[0].entry_authorized, false);
+  assert.equal(monitored[1].timestampMs, base + 5000);
+  assert.equal(pipeline.snapshot().trackedOpenPositionCount, 1);
+  assert.equal(pipeline.snapshot().counters.positionWatchEvents, 2);
+});
+
+
+test("rechecks an active impulse on a timer even without another price extension", () => {
+  const events = [];
+  const pipeline = new MarketStreamPipeline({ onEvent: event => events.push(event) });
+  const base = 1_800_000_000_000;
+  pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, base);
+  const send = (time, price) => pipeline.handlePublication({
+    channel: "public:trades-aaa-rls",
+    data: { price: String(price * 10), time, type: "buy", volume: "1" },
+  }, time);
+  const prices = [10000, 10010, 10020, 10030, 10040, 10050, 10060, 10100];
+  for (let i = 0; i < prices.length; i += 1) send(base + i * 8000, prices[i]);
+  const first = events.filter(item => item.type === "market_watch");
+  assert.equal(first.length, 1);
+  send(base + 56_000 + 5000, 10110);
+  assert.equal(events.filter(item => item.type === "market_watch").length, 1);
+  send(base + 56_000 + 15_000, 10110);
+  const refreshed = events.filter(item => item.type === "market_watch");
+  assert.equal(refreshed.length, 2);
+  assert.equal(refreshed[1].recheck, true);
+});
+
+
+test("keeps a tracked open position subscribed after it leaves the eligible universe", () => {
+  const channels = [];
+  const pipeline = new MarketStreamPipeline({ onChannels: value => channels.push(value) });
+  const base = 1_800_000_000_000;
+  pipeline.handlePublication({ channel: "public:market-stats-all", data: stats() }, base);
+  pipeline.setPrioritySymbols(["AAAIRT"]);
+  pipeline.markets.delete("AAAIRT");
+  const priority = pipeline.setPrioritySymbols(["AAAIRT"]);
+  assert.deepEqual(priority, ["AAAIRT"]);
+  assert.ok(pipeline.snapshot().trackedOpenPositionCount === 1);
+  assert.ok(channels.at(-1).includes("public:trades-aaa-rls"));
+});
