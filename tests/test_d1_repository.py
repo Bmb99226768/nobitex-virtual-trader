@@ -216,6 +216,32 @@ class D1PaperRepositoryTests(unittest.TestCase):
             self.assertEqual(recovered.stop_price, Decimal("112"))
         asyncio.run(run())
 
+
+    def test_closed_trade_engine_and_open_time_survive_repository_restart(self):
+        async def run():
+            repo = D1PaperRepository(self.db)
+            broker = await repo.load()
+            broker.submit_market_buy(
+                "WAVEIRT", book(), budget_toman=100000,
+                fee_rate=0, timestamp=700,
+            )
+            broker.positions["WAVEIRT"].strategy = "explosive"
+            sell_book = {
+                "bids": [[102, 1000], [101, 1000]],
+                "asks": [[103, 1000], [104, 1000]],
+            }
+            broker.submit_market_sell(
+                "WAVEIRT", sell_book,
+                quantity=broker.positions["WAVEIRT"].quantity,
+                fee_rate=0, timestamp=701,
+            )
+            await repo.save(broker, timestamp=702)
+            restored = await D1PaperRepository(self.db).load()
+            trade = restored.closed_trades[0]
+            self.assertEqual(trade["strategy"], "explosive")
+            self.assertEqual(trade["opened_at"], 700)
+        asyncio.run(run())
+
     def test_wave_alert_state_survives_repository_restart(self):
         async def run():
             repo = D1PaperRepository(self.db)
