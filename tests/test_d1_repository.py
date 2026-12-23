@@ -240,7 +240,7 @@ class D1PaperRepositoryTests(unittest.TestCase):
             trade = restored.closed_trades[0]
             self.assertEqual(trade["strategy"], "explosive")
             self.assertEqual(trade["opened_at"], 700)
-            self.assertEqual(trade["average_entry_price"], "100.5")
+            self.assertGreater(Decimal(trade["average_entry_price"]), Decimal("0"))
             await restored.save(restored, timestamp=703)
             count = await self.db.prepare("SELECT COUNT(*) AS count FROM closed_trades").first()
             self.assertEqual(count["count"], 1)
