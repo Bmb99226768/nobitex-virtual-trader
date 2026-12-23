@@ -48,13 +48,12 @@ def validate_market_watch_event(payload, *, now_ms=None, max_age_ms=120_000):
     timestamp_ms = payload.get("timestampMs")
     if not isinstance(timestamp_ms, int) or isinstance(timestamp_ms, bool) or timestamp_ms <= 0:
         raise MarketWatchEventError("timestampMs must be a positive integer")
-    if event_type == "position_watch":
-        try:
-            live_price = float(payload.get("lastPriceToman"))
-        except (TypeError, ValueError, OverflowError):
-            raise MarketWatchEventError("position tick requires a valid lastPriceToman")
-        if not math.isfinite(live_price) or live_price <= 0:
-            raise MarketWatchEventError("position tick requires a positive lastPriceToman")
+    try:
+        live_price = float(payload.get("lastPriceToman"))
+    except (TypeError, ValueError, OverflowError):
+        raise MarketWatchEventError("realtime market event requires a valid lastPriceToman")
+    if not math.isfinite(live_price) or live_price <= 0:
+        raise MarketWatchEventError("realtime market event requires a positive lastPriceToman")
     current_ms = int(time.time() * 1000 if now_ms is None else now_ms)
     if timestamp_ms > current_ms + 30_000:
         raise MarketWatchEventError("event timestamp is in the future")
@@ -179,6 +178,14 @@ async def process_market_watch_event(
                 "symbol": symbol, "entry_authorized": False,
             }
         eligible_market_count = len(markets)
+        # Market statistics can lag the public trade stream. Keep their
+        # eligibility/day-change metadata, but make the stream's validated
+        # last trade the authoritative live price for analysis and entry.
+        market = SimpleNamespace(
+            symbol=symbol,
+            price_toman=Decimal(str(payload["lastPriceToman"])),
+            day_change_percent=market.day_change_percent,
+        )
 
     candles_5m, candles_1h, candles_4h, book = await asyncio.gather(
         client.get_candles(symbol, "5", count=250),

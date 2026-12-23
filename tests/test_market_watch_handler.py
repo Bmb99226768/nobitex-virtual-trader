@@ -66,6 +66,8 @@ class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
             validate_market_watch_event(watch_event(1_800_000_000_000, timestampMs=1), now_ms=1_800_000_000_000)
         with self.assertRaises(MarketWatchEventError):
             validate_market_watch_event(watch_event(1_800_000_000_000, entry_authorized=True), now_ms=1_800_000_000_000)
+        with self.assertRaises(MarketWatchEventError):
+            validate_market_watch_event(watch_event(1_800_000_000_000, lastPriceToman=0), now_ms=1_800_000_000_000)
 
     async def test_rechecks_one_market_and_persists_paper_only_state(self):
         now = 1_800_000_000
@@ -133,6 +135,45 @@ class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
             [call[0] for call in client.calls],
             ["markets", "candles", "candles", "candles", "book"],
         )
+
+    async def test_market_watch_uses_stream_last_trade_price_not_stale_market_stats(self):
+        now = 1_800_000_000
+        state = {
+            "version": 1,
+            "broker_snapshot": PaperBroker().snapshot(),
+            "wave_states": {},
+            "last_scanned_symbol": None,
+        }
+        client = FakeMarketClient()
+        observed = {}
+
+        async def state_reader(database):
+            return state
+
+        async def state_writer(database, payload):
+            return {"saved": True, "version": 2}
+
+        def analysis_fn(**kwargs):
+            observed["live_price"] = float(kwargs["live_price"])
+            return {
+                "status": "insufficient_data",
+                "timeframes": {},
+                "setup": {"stage": "watch"},
+                "explosive_opportunity": {"stage": "watch", "entry_authorized": False},
+            }
+
+        event = watch_event(now * 1000, lastPriceToman=12345)
+        result = await process_market_watch_event(
+            SimpleNamespace(DB=object()), event,
+            market_client=client,
+            state_reader=state_reader,
+            state_writer=state_writer,
+            analysis_fn=analysis_fn,
+            now=now,
+        )
+        self.assertTrue(result["processed"])
+        self.assertEqual(observed["live_price"], 12345.0)
+        self.assertEqual(client.markets[0].price_toman, Decimal("12000"))
 
     async def test_duplicate_stream_event_is_ignored_before_state_read(self):
         class DuplicateDB:
