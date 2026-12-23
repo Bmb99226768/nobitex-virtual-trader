@@ -1,5 +1,5 @@
 import unittest
-from virtual_trader.reporting import build_five_day_report
+from virtual_trader.reporting import build_five_day_report, build_trade_performance_metrics
 
 
 class ReportingTests(unittest.TestCase):
