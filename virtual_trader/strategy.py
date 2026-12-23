@@ -164,11 +164,15 @@ def score_explosive_opportunity(
             key: str((timeframe_structures or {}).get(key) or "unknown").lower()
             for key in ("5m", "15m", "1h", "4h")
         }
-        if structures["5m"] != "uptrend":
+        # Do not wait for a lagging 5m structure classifier to declare a
+        # complete uptrend: that can make a scalper enter after the impulse.
+        # A range/unknown 5m state is acceptable only because fresh live
+        # momentum + a 60m breakout + demand are mandatory upstream.
+        if structures["5m"] == "downtrend":
             return {
                 "stage": "watch", "entry_authorized": False,
                 "timeframe_structures": structures,
-                "reasons": ["ساختار واقعی ۵دقیقه هنوز صعودی نشده؛ جهش کوتاه قیمت به‌تنهایی مجوز خرید نیست"],
+                "reasons": ["ساختار ۵دقیقه هنوز نزولی است؛ ابتدا باید شکست زنده و تغییر فشار بازار تثبیت شود"],
             }
         opposing = [tf for tf in ("15m", "1h", "4h") if structures[tf] == "downtrend"]
         if opposing:
