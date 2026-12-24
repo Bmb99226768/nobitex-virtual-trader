@@ -51,6 +51,10 @@ jobs:
           printf '%s' "$INTERNAL_TOKEN" | npx --yes wrangler@4 secret put STREAM_INTERNAL_TOKEN --config realtime/wrangler.jsonc
           printf '%s' "$CONTROL_TOKEN" | npx --yes wrangler@4 secret put STREAM_CONTROL_TOKEN --config realtime/wrangler.jsonc
 
+          # Re-publish the exact sidecar source from this checked-out commit after secret updates.
+          # This prevents the startup probe from exercising an older deployed script version.
+          npx --yes wrangler@4 deploy --config realtime/wrangler.jsonc
+
           # Wait briefly for the new secret deployment to propagate.
           start_code="000"
           for attempt in $(seq 1 10); do
@@ -126,7 +130,7 @@ jobs:
           probe_code="$(curl --silent --show-error --max-time 30 -o /tmp/staging-position-watch-probe.json -w '%{http_code}' -X POST "$STREAM_URL/test-position-watch" \
             -H "Authorization: Bearer $CONTROL_TOKEN" -H "Accept: application/json" || true)"
           echo "Staging position-watch forwarding probe HTTP status: $probe_code"
-          cat /tmp/staging-position-watch-probe.json | jq '{ok, symbol, sequence, delivery_status, delivery_result, delivery_error, entry_authorized}'
+          cat /tmp/staging-position-watch-probe.json | jq '{ok, error, symbol, sequence, delivery_status, delivery_result, delivery_error, entry_authorized}'
           if [ "$probe_code" != "200" ] || ! jq -e '.ok == true and .delivery_status == "delivered" and .delivery_result.processed == true and .entry_authorized == false' /tmp/staging-position-watch-probe.json >/dev/null; then
             echo "A staging-only position-watch event was not delivered and processed by the Python paper engine."
             exit 1
