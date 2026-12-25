@@ -257,12 +257,58 @@ def execute_paper_cycle(
             actions.append(action_record)
             continue
         if atr is None:
-            # Preserve the resting stop when indicator data is unavailable.
-            actions.append({
-                "symbol": symbol, "action": "manage_skipped",
-                "stop_price": str(existing_stop) if existing_stop is not None else None,
-                "reason": "داده ATR یا حمایت برای trailing معتبر نیست؛ حد ضرر قطعی در چرخه بعدی همچنان بررسی می‌شود",
-            })
+            # Missing ATR/support must not disable the dedicated explosive
+            # exit policy. It can still protect/realize a short-wave result
+            # from live price, recent peak, 5m momentum and order-book demand.
+            if held_position.strategy == "explosive":
+                fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
+                five_minute_return = (fast.get("windows") or {}).get("5m")
+                try:
+                    bid_value = sum(price * quantity for price, quantity in _levels(book, "bids")[:5])
+                    ask_value = sum(price * quantity for price, quantity in _levels(book, "asks")[:5])
+                    imbalance = bid_value / ask_value if ask_value > 0 else None
+                except (KeyError, TypeError, ValueError, ZeroDivisionError):
+                    imbalance = None
+                held_position.high_watermark = max(
+                    held_position.high_watermark or held_position.average_entry_price,
+                    Decimal(str(current_price)),
+                )
+                before_quantity = held_position.quantity
+                before_entry_cost = held_position.total_entry_cost
+                before_realized_pnl = held_position.realized_pnl_accumulated
+                explosive_result = supervise_explosive_position(
+                    broker, symbol, current_price=current_price,
+                    order_book=book, fee_rate=cfg.fee_rate, timestamp=timestamp,
+                    return_5m_percent=five_minute_return,
+                    orderbook_imbalance=imbalance,
+                    below_micro_support=False,
+                    protective_atr=None,
+                    minimum_locked_profit_percent=cfg.explosive_minimum_locked_profit_percent,
+                    exit_slippage_rate=cfg.exit_slippage_rate,
+                )
+                action_record = {
+                    "symbol": symbol,
+                    "action": "exit_submitted" if explosive_result.get("exit_order") is not None
+                              else ("profit_protected" if explosive_result.get("status") == "profit_protected"
+                                    else "manage_skipped"),
+                    "stop_price": explosive_result.get("stop_price", str(existing_stop) if existing_stop is not None else None),
+                    "exit_order": explosive_result.get("exit_order"),
+                    "exit_decision": explosive_result.get("decision"),
+                    "reason": "ATR/support unavailable; explosive exit policy was still evaluated using live momentum and order-book data",
+                }
+                if action_record["action"] == "exit_submitted":
+                    _attach_realized_exit_pnl(
+                        action_record, broker, symbol, before_quantity,
+                        before_entry_cost, before_realized_pnl,
+                    )
+                actions.append(action_record)
+            else:
+                # Preserve the resting stop when indicator data is unavailable.
+                actions.append({
+                    "symbol": symbol, "action": "manage_skipped",
+                    "stop_price": str(existing_stop) if existing_stop is not None else None,
+                    "reason": "داده ATR یا حمایت برای trailing معتبر نیست؛ حد ضرر قطعی در چرخه بعدی همچنان بررسی می‌شود",
+                })
             continue
         try:
             position_before = broker.positions[symbol]
