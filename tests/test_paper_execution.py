@@ -148,6 +148,47 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertLess(float(report["actions"][0]["realized_pnl_toman"]), 0)
 
 
+    def test_explosive_exit_policy_runs_when_atr_or_support_data_is_missing(self):
+        broker = PaperBroker()
+        entry_book = {
+            "bids": [{"price_toman": "11990", "quantity": "10000"}],
+            "asks": [{"price_toman": "12010", "quantity": "10000"}],
+        }
+        broker.submit_market_buy(
+            "AAAIRT", entry_book, budget_toman=500000,
+            fee_rate=0, timestamp=1,
+        )
+        position = broker.positions["AAAIRT"]
+        position.strategy = "explosive"
+        position.stop_price = Decimal("11000")
+        position.initial_stop_price = Decimal("11000")
+        position.high_watermark = Decimal("12500")
+
+        row = market_row("watch")
+        row["price_toman"] = "12480"
+        row["analysis"]["timeframes"]["5m"]["atr14"] = None
+        row["analysis"]["short_wave"] = {
+            "fast_momentum": {"windows": {"5m": 0.2}}
+        }
+        row["order_book"] = {
+            "spread_percent": 0.16,
+            "bids": [{"price_toman": "12470", "quantity": "130"}],
+            "asks": [{"price_toman": "12490", "quantity": "100"}],
+        }
+
+        report = execute_paper_cycle(
+            broker, {"results": [row]}, timestamp=2,
+            config=PaperExecutionConfig(fee_rate=0),
+        )
+
+        self.assertEqual(report["paper_orders_executed"], 1)
+        self.assertIn("AAAIRT", broker.positions)
+        self.assertTrue(broker.positions["AAAIRT"].explosive_partial_taken)
+        self.assertEqual(report["actions"][0]["action"], "exit_submitted")
+        self.assertEqual(
+            report["actions"][0]["exit_decision"]["action"], "partial_exit"
+        )
+
     def test_candidate_without_explicit_engine_authorization_never_enters(self):
         broker = PaperBroker()
         row = market_row("watch")
