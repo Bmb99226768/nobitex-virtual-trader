@@ -233,6 +233,80 @@ class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(writes, [])
 
 
+    async def test_position_watch_reaches_real_exit_execution_for_open_position(self):
+        now = 1_800_000_000
+        broker = PaperBroker()
+        entry_book = {
+            "bids": [[11990, 1000]],
+            "asks": [[12010, 1000]],
+        }
+        broker.submit_market_buy(
+            "AAAIRT", entry_book, budget_toman=100000,
+            fee_rate=0, timestamp=now - 100,
+        )
+        position = broker.positions["AAAIRT"]
+        position.stop_price = Decimal("11500")
+        state = {
+            "version": 8,
+            "broker_snapshot": broker.snapshot(),
+            "wave_states": {},
+            "last_scanned_symbol": None,
+        }
+        saved = []
+
+        class StopTriggeredMarketClient(FakeMarketClient):
+            async def get_order_book(self, symbol):
+                self.calls.append(("book", symbol))
+                level = lambda price, quantity: SimpleNamespace(
+                    price_toman=Decimal(str(price)), quantity=Decimal(str(quantity))
+                )
+                return SimpleNamespace(
+                    spread_percent=Decimal("0.5"),
+                    bids=(level(11000, 1000),),
+                    asks=(level(11020, 1000),),
+                )
+
+        async def state_reader(database):
+            return state
+
+        async def state_writer(database, payload):
+            saved.append(payload)
+            return {"saved": True, "version": 9}
+
+        result = await process_market_watch_event(
+            SimpleNamespace(DB=object()),
+            watch_event(
+                now * 1000, type="position_watch", stage="position_tick",
+                lastPriceToman=11010,
+            ),
+            market_client=StopTriggeredMarketClient(),
+            state_reader=state_reader,
+            state_writer=state_writer,
+            analysis_fn=lambda **kwargs: {
+                "status": "insufficient_data",
+                "timeframes": {},
+                "setup": {"stage": "watch"},
+            },
+            bale_sender=lambda *args, **kwargs: _sent_bale(),
+            now=now,
+        )
+
+        self.assertTrue(result["processed"])
+        self.assertFalse(result["trading_enabled"])
+        self.assertFalse(result["entry_authorized"])
+        self.assertEqual(result["event_type"], "position_watch")
+        self.assertEqual(result["paper_orders_executed"], 1)
+        self.assertEqual(result["paper_actions"][0]["action"], "exit_submitted")
+        self.assertEqual(
+            result["paper_actions"][0]["stop_trigger_source"],
+            "full_position_bid_vwap",
+        )
+        self.assertEqual(result["open_position_symbols"], [])
+        self.assertEqual(len(saved), 1)
+        restored = PaperBroker.restore(saved[0]["broker_snapshot"])
+        self.assertNotIn("AAAIRT", restored.positions)
+        self.assertEqual(len(restored.closed_trades), 1)
+
     async def test_position_watch_only_manages_existing_position_and_never_opens_new_one(self):
         now = 1_800_000_000
         broker = PaperBroker()
