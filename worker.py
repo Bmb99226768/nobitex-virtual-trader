@@ -174,7 +174,14 @@ class Default(WorkerEntrypoint):
                         "status": "paused" if paused else "running",
                     })
                 return _json_response({"ok": False, "error": "method_not_allowed"}, 405)
-            except RuntimeControlError:
+            except RuntimeControlError as exc:
+                cause = exc.__cause__
+                cause_type = type(cause).__name__ if cause is not None else "unknown"
+                cause_detail = " ".join(str(cause).split())[:240] if cause is not None else ""
+                print(
+                    "RUNTIME_CONTROL_READ_FAILED: "
+                    f"error={type(exc).__name__}; cause={cause_type}; detail={cause_detail}"
+                )
                 return _json_response({"ok": False, "error": "runtime_control_unavailable"}, 503)
 
         if path in {"/internal/stream-priorities", "/internal/stream-priorities/"}:
