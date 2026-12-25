@@ -56,6 +56,10 @@ class FakeMarketClient:
         )
 
 
+async def _sent_bale():
+    return {"sent": True, "skipped": False}
+
+
 class MarketWatchHandlerTests(unittest.IsolatedAsyncioTestCase):
     def test_accepts_position_watch_event_without_entry_authorization(self):
         event = watch_event(1_800_000_000_000, type="position_watch", stage="position_tick")
