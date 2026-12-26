@@ -38,6 +38,7 @@ class RuntimePauseCacheTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         control_state._invalidate_pause_cache()
         control_state._pause_read_task = None
+        control_state._pause_read_task_generation = None
 
     async def test_repeated_reads_use_short_lived_cache(self):
         database = FakeDatabase(paused=False)
@@ -65,6 +66,42 @@ class RuntimePauseCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(database.read_count, 1)
 
         await control_state.set_trader_paused(database, True)
+        self.assertTrue(await control_state.read_trader_paused(database))
+        self.assertEqual(database.read_count, 2)
+
+    async def test_post_invalidation_read_does_not_join_old_inflight_query(self):
+        class SlowFirstReadDatabase(FakeDatabase):
+            def __init__(self):
+                super().__init__(paused=False)
+                self.first_read_started = asyncio.Event()
+                self.release_first_read = asyncio.Event()
+
+            def prepare(self, sql):
+                database = self
+
+                class Statement(FakeStatement):
+                    async def first(self):
+                        database.read_count += 1
+                        snapshot = database.paused
+                        if database.read_count == 1:
+                            database.first_read_started.set()
+                            await database.release_first_read.wait()
+                        return {"payload_json": json.dumps({"paused": snapshot})}
+
+                return Statement(database, sql)
+
+        database = SlowFirstReadDatabase()
+        old_read = asyncio.create_task(control_state.read_trader_paused(database))
+        await database.first_read_started.wait()
+
+        await control_state.set_trader_paused(database, True)
+        fresh_read = await control_state.read_trader_paused(database)
+
+        self.assertTrue(fresh_read)
+        self.assertEqual(database.read_count, 2)
+
+        database.release_first_read.set()
+        self.assertFalse(await old_read)
         self.assertTrue(await control_state.read_trader_paused(database))
         self.assertEqual(database.read_count, 2)
 
