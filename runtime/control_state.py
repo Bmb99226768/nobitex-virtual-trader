@@ -10,12 +10,13 @@ class RuntimeControlError(RuntimeError):
     pass
 
 
-# Coalesce the high-frequency market-watch checks. The short TTL bounds how
-# long a pause change made by another Worker isolate can remain unseen.
+# Coalesce high-frequency market-watch checks. This isolate-local cache is
+# deliberately short-lived so another isolate's pause change is observed soon.
 _PAUSE_CACHE_TTL_SECONDS = 2.0
 _pause_cache_value: bool | None = None
 _pause_cache_expires_at = 0.0
 _pause_read_task: asyncio.Task | None = None
+_pause_read_task_generation: int | None = None
 _pause_cache_generation = 0
 
 
@@ -38,7 +39,8 @@ async def _read_pause_state_from_d1(database) -> bool:
 
 
 async def read_trader_paused(database) -> bool:
-    global _pause_cache_value, _pause_cache_expires_at, _pause_read_task
+    global _pause_cache_value, _pause_cache_expires_at
+    global _pause_read_task, _pause_read_task_generation
     if database is None:
         raise RuntimeControlError("D1 binding is not configured")
 
@@ -49,9 +51,12 @@ async def read_trader_paused(database) -> bool:
 
     try:
         task = _pause_read_task
-        if task is None:
+        # Never let a caller that started after an invalidation join a query
+        # that began before it; that query may contain the old durable value.
+        if task is None or _pause_read_task_generation != generation:
             task = asyncio.create_task(_read_pause_state_from_d1(database))
             _pause_read_task = task
+            _pause_read_task_generation = generation
         value = await asyncio.shield(task)
         if generation == _pause_cache_generation:
             _pause_cache_value = value
@@ -62,8 +67,10 @@ async def read_trader_paused(database) -> bool:
     except Exception as exc:
         raise RuntimeControlError("could not read durable pause state") from exc
     finally:
-        if _pause_read_task is not None and _pause_read_task.done():
+        # An older caller must not clear a newer generation's in-flight task.
+        if _pause_read_task is task and task.done():
             _pause_read_task = None
+            _pause_read_task_generation = None
 
 
 def _invalidate_pause_cache() -> None:
