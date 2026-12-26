@@ -16,6 +16,7 @@ _PAUSE_CACHE_TTL_SECONDS = 2.0
 _pause_cache_value: bool | None = None
 _pause_cache_expires_at = 0.0
 _pause_read_task: asyncio.Task | None = None
+_pause_cache_generation = 0
 
 
 async def _read_pause_state_from_d1(database) -> bool:
@@ -41,6 +42,7 @@ async def read_trader_paused(database) -> bool:
     if database is None:
         raise RuntimeControlError("D1 binding is not configured")
 
+    generation = _pause_cache_generation
     now = time.monotonic()
     if _pause_cache_value is not None and now < _pause_cache_expires_at:
         return _pause_cache_value
@@ -51,8 +53,9 @@ async def read_trader_paused(database) -> bool:
             task = asyncio.create_task(_read_pause_state_from_d1(database))
             _pause_read_task = task
         value = await asyncio.shield(task)
-        _pause_cache_value = value
-        _pause_cache_expires_at = time.monotonic() + _PAUSE_CACHE_TTL_SECONDS
+        if generation == _pause_cache_generation:
+            _pause_cache_value = value
+            _pause_cache_expires_at = time.monotonic() + _PAUSE_CACHE_TTL_SECONDS
         return value
     except RuntimeControlError:
         raise
@@ -64,7 +67,8 @@ async def read_trader_paused(database) -> bool:
 
 
 def _invalidate_pause_cache() -> None:
-    global _pause_cache_value, _pause_cache_expires_at
+    global _pause_cache_value, _pause_cache_expires_at, _pause_cache_generation
+    _pause_cache_generation += 1
     _pause_cache_value = None
     _pause_cache_expires_at = 0.0
 
