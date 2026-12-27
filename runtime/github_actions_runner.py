@@ -294,32 +294,42 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
 
     # Wave alerts are informational and independent of paper-entry approval.
     # Send them only after the updated wave state is durably persisted.
+    # Respect the workflow switch for ALL Bale messages. In particular,
+    # a disabled main workflow must not leak informational or paper-trade
+    # messages into the test chat.
+    notifications_enabled = str(
+        os.environ.get("BALE_NOTIFICATIONS_ENABLED", "true")
+    ).strip().lower() not in {"0", "false", "no", "off"}
+
     alert_sent = 0
     alert_failed = 0
-    for alert in scan.get("alerts", []):
-        if not isinstance(alert, dict):
-            continue
-        message = str(alert.get("message") or "").strip()
-        if not message:
-            continue
-        result = bale_sender(message, token=bale_token, chat_id=bale_chat_id)
-        if result.get("sent"):
-            alert_sent += 1
-        else:
-            alert_failed += 1
-
-    # Simulated trade fills remain a separate notification category.
     paper_sent = 0
     paper_failed = 0
-    for event in _paper_trade_messages(execution["actions"]):
-        message = event.get("message") or ""
-        if not message:
-            continue
-        result = bale_sender(message, token=bale_token, chat_id=bale_chat_id)
-        if result.get("sent"):
-            paper_sent += 1
-        else:
-            paper_failed += 1
+    if notifications_enabled:
+        # Wave alerts are informational and independent of paper-entry approval.
+        # Send them only after the updated wave state is durably persisted.
+        for alert in scan.get("alerts", []):
+            if not isinstance(alert, dict):
+                continue
+            message = str(alert.get("message") or "").strip()
+            if not message:
+                continue
+            result = bale_sender(message, token=bale_token, chat_id=bale_chat_id)
+            if result.get("sent"):
+                alert_sent += 1
+            else:
+                alert_failed += 1
+
+        # Simulated trade fills remain a separate notification category.
+        for event in _paper_trade_messages(execution["actions"]):
+            message = event.get("message") or ""
+            if not message:
+                continue
+            result = bale_sender(message, token=bale_token, chat_id=bale_chat_id)
+            if result.get("sent"):
+                paper_sent += 1
+            else:
+                paper_failed += 1
 
     ordinary_stages = {}
     explosive_stages = {}
@@ -444,6 +454,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "explosive_stages": explosive_stages,
         "swing_stages": swing_stages,
         "state_version": saved.get("version"),
+        "bale_notifications_enabled": notifications_enabled,
         "alerts_generated": len(scan["alerts"]),
         "alerts_sent": alert_sent,
         "alerts_failed": alert_failed,
