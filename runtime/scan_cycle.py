@@ -7,6 +7,8 @@ and fee assumptions must be finalized before the broker is allowed to mutate.
 from __future__ import annotations
 
 import time
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, is_dataclass
 from decimal import Decimal
 from typing import Callable
@@ -48,6 +50,7 @@ def run_scan_cycle(
     now: int | None = None,
     batch_size: int = 162,
     request_delay_seconds: float = 0.75,
+    max_concurrency: int = 1,
     sleep: Callable[[float], None] = time.sleep,
     analysis_fn=analyze_market_snapshot,
     wave_classifier=classify_wave_alert,
@@ -64,6 +67,8 @@ def run_scan_cycle(
         raise ValueError("batch_size must be a positive integer")
     if request_delay_seconds < 0:
         raise ValueError("request_delay_seconds cannot be negative")
+    if not isinstance(max_concurrency, int) or isinstance(max_concurrency, bool) or max_concurrency < 1:
+        raise ValueError("max_concurrency must be a positive integer")
     timestamp = int(time.time() if now is None else now)
     states = {str(k).upper(): dict(v) for k, v in (wave_states or {}).items()}
     request_metrics = {}
@@ -88,26 +93,37 @@ def run_scan_cycle(
     successful_cursor = last_scanned_symbol
     rotation_blocked = False
     request_count = 0
+    request_lock = threading.Lock()
+    metrics_lock = threading.Lock()
+    next_request_at = 0.0
 
     def request(call, *args, **kwargs):
-        nonlocal request_count
-        if request_count and request_delay_seconds:
-            sleep(request_delay_seconds)
-        request_count += 1
+        nonlocal request_count, next_request_at
+        # Keep a single global start-rate limit while allowing network waits
+        # for different symbols to overlap in a bounded thread pool.
+        with request_lock:
+            now_monotonic = time.monotonic()
+            wait_seconds = max(0.0, next_request_at - now_monotonic)
+            if wait_seconds:
+                sleep(wait_seconds)
+            request_count += 1
+            next_request_at = time.monotonic() + request_delay_seconds
+
         endpoint = getattr(call, "__name__", "unknown")
         started = time.perf_counter()
         try:
             return call(*args, **kwargs)
         finally:
             elapsed_ms = (time.perf_counter() - started) * 1000
-            metric = request_metrics.setdefault(
-                endpoint, {"count": 0, "total_ms": 0.0, "max_ms": 0.0}
-            )
-            metric["count"] += 1
-            metric["total_ms"] += elapsed_ms
-            metric["max_ms"] = max(metric["max_ms"], elapsed_ms)
+            with metrics_lock:
+                metric = request_metrics.setdefault(
+                    endpoint, {"count": 0, "total_ms": 0.0, "max_ms": 0.0}
+                )
+                metric["count"] += 1
+                metric["total_ms"] += elapsed_ms
+                metric["max_ms"] = max(metric["max_ms"], elapsed_ms)
 
-    for market in selected:
+    def fetch_market(market):
         symbol = market.symbol
         symbol_started = time.perf_counter()
         try:
@@ -122,10 +138,49 @@ def run_scan_cycle(
                 candles_1d = ()
                 print(f"SWING_DAILY_DATA_UNAVAILABLE {symbol} {type(daily_error).__name__}", flush=True)
             book = request(client.get_order_book, symbol)
-            # Market stats are fetched once before the full scan and can be many
-            # minutes old by the time a late symbol is processed. Prefer the
-            # freshly timestamp-validated order-book last trade for all entry
-            # and paper-execution price decisions.
+            return {
+                "market": market,
+                "candles_5m": candles_5m,
+                "candles_1h": candles_1h,
+                "candles_4h": candles_4h,
+                "candles_1d": candles_1d,
+                "book": book,
+                "elapsed_ms": round((time.perf_counter() - symbol_started) * 1000, 2),
+                "status": "ok",
+            }
+        except Exception as exc:
+            return {
+                "market": market,
+                "error": exc,
+                "elapsed_ms": round((time.perf_counter() - symbol_started) * 1000, 2),
+                "status": "failed",
+            }
+
+    def process_market_snapshot(snapshot, completed_count):
+        nonlocal successful_cursor, rotation_blocked
+        market = snapshot["market"]
+        symbol = market.symbol
+        if snapshot["status"] == "failed":
+            symbol_timings.append({
+                "symbol": symbol,
+                "elapsed_ms": snapshot["elapsed_ms"],
+                "status": "failed",
+            })
+            if symbol not in priority_set:
+                rotation_blocked = True
+            exc = snapshot["error"]
+            failures.append({
+                "symbol": symbol,
+                "error_type": type(exc).__name__,
+                "message": str(exc)[:240],
+            })
+        else:
+            candles_5m = snapshot["candles_5m"]
+            candles_1h = snapshot["candles_1h"]
+            candles_4h = snapshot["candles_4h"]
+            candles_1d = snapshot["candles_1d"]
+            book = snapshot["book"]
+            # Prefer the freshly timestamp-validated order-book last trade.
             book_price = (book.get("last_trade_price_toman") if isinstance(book, dict)
                           else getattr(book, "last_trade_price_toman", None))
             live_price = book_price if book_price is not None else market.price_toman
@@ -163,9 +218,6 @@ def run_scan_cycle(
                     "message": wave_result["alert"].get("message"),
                 })
             else:
-                # A strategy candidate is useful as an informational Bale alert
-                # even when the wave classifier's start/update cooldown suppresses
-                # its own message. This never grants entry approval.
                 setup_stage = str((analysis.get("setup") or {}).get("stage") or "")
                 explosive_stage = str((analysis.get("explosive_opportunity") or {}).get("stage") or "")
                 swing_stage = str((analysis.get("swing_opportunity") or {}).get("stage") or "")
@@ -215,37 +267,30 @@ def run_scan_cycle(
                 "swing_opportunity": analysis.get("swing_opportunity", {}),
                 "wave_state": states[symbol],
                 "analysis": analysis,
-                # Keep the exact public snapshot for paper fills and exits.
                 "order_book": book_summary,
             })
             if symbol not in priority_set and not rotation_blocked:
                 successful_cursor = symbol
             symbol_timings.append({
                 "symbol": symbol,
-                "elapsed_ms": round((time.perf_counter() - symbol_started) * 1000, 2),
+                "elapsed_ms": snapshot["elapsed_ms"],
                 "status": "ok",
             })
-        except Exception as exc:
-            symbol_timings.append({
-                "symbol": symbol,
-                "elapsed_ms": round((time.perf_counter() - symbol_started) * 1000, 2),
-                "status": "failed",
-            })
-            if symbol not in priority_set:
-                rotation_blocked = True
-            failures.append({
-                "symbol": symbol,
-                "error_type": type(exc).__name__,
-                "message": str(exc)[:240],
-            })
 
-        completed_count = len(results) + len(failures)
         if completed_count % 10 == 0 or completed_count == len(selected):
             print(
                 f"SCAN_PROGRESS {completed_count}/{len(selected)} "
                 f"successful={len(results)} failed={len(failures)} last={symbol}",
                 flush=True,
             )
+
+    if max_concurrency == 1:
+        for index, snapshot in enumerate(map(fetch_market, selected), start=1):
+            process_market_snapshot(snapshot, index)
+    else:
+        with ThreadPoolExecutor(max_workers=max_concurrency) as executor:
+            for index, snapshot in enumerate(executor.map(fetch_market, selected), start=1):
+                process_market_snapshot(snapshot, index)
 
     return {
         "timestamp": timestamp,
@@ -254,6 +299,7 @@ def run_scan_cycle(
         "scanned_market_count": len(results),
         "failed_market_count": len(failures),
         "request_count": request_count + 1,  # include the market-stats request
+        "max_concurrency": max_concurrency,
         "request_metrics": {
             key: {
                 "count": value["count"],
