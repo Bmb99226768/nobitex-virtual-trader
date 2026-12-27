@@ -83,6 +83,7 @@ class Position:
     stop_exit_triggered: bool = False
     initial_stop_price: Decimal | None = None
     strategy: str = "ordinary"
+    partial_profit_taken: bool = False
 
 
 class PaperBroker:
@@ -294,6 +295,7 @@ class PaperBroker:
                 "stop_exit_triggered": p.stop_exit_triggered,
                 "initial_stop_price": str(p.initial_stop_price) if p.initial_stop_price is not None else None,
                 "strategy": p.strategy,
+                "partial_profit_taken": p.partial_profit_taken,
             } for s, p in self.positions.items()},
             "orders": deepcopy(self.orders), "fills": deepcopy(self.fills),
             "closed_trades": deepcopy(self.closed_trades),
@@ -328,6 +330,7 @@ class PaperBroker:
                     dec(raw.get("stop_price"), "stop") if raw.get("stop_price") is not None else None
                 ),
                 str(raw.get("strategy", "ordinary")),
+                bool(raw.get("partial_profit_taken", False)),
             )
         broker.orders = deepcopy(snapshot.get("orders", {}))
         broker.fills = deepcopy(snapshot.get("fills", []))
