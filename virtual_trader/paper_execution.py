@@ -32,6 +32,9 @@ class PaperExecutionConfig:
     trailing_activation_atr: float = 2.0
     trailing_atr_multiple: float = 2.0
     structure_buffer_atr: float = 0.25
+    partial_profit_net_percent: float = 3.0
+    partial_profit_fraction: float = 1 / 3
+    swing_max_holding_days: float = 5.0
 
     def __post_init__(self):
         if not 0 < self.risk_percent <= 2:
@@ -48,6 +51,12 @@ class PaperExecutionConfig:
             raise ValueError("explosive_max_spread_percent must be positive and no wider than max_spread_percent")
         if not 0 < self.explosive_minimum_locked_profit_percent <= 5:
             raise ValueError("explosive_minimum_locked_profit_percent must be in (0, 5]")
+        if not 0 < self.partial_profit_net_percent <= 20:
+            raise ValueError("partial_profit_net_percent must be in (0, 20]")
+        if not 0 < self.partial_profit_fraction < 1:
+            raise ValueError("partial_profit_fraction must be in (0, 1)")
+        if not 0 < self.swing_max_holding_days <= 30:
+            raise ValueError("swing_max_holding_days must be in (0, 30]")
 
 
 def _levels(book, side):
@@ -256,6 +265,72 @@ def execute_paper_cycle(
             )
             actions.append(action_record)
             continue
+
+        # Swing positions have a hard maximum holding period. This is evaluated
+        # after the hard-stop guard and uses executable bids, never last-trade
+        # price, so a stale candle cannot postpone the time exit.
+        if (held_position.strategy == "swing"
+                and timestamp - int(held_position.opened_at) >= cfg.swing_max_holding_days * 86400):
+            before_quantity = held_position.quantity
+            before_entry_cost = held_position.total_entry_cost
+            before_realized_pnl = held_position.realized_pnl_accumulated
+            order = broker.submit_market_sell(
+                symbol, book, quantity=held_position.quantity,
+                fee_rate=cfg.fee_rate, timestamp=timestamp,
+            )
+            action_record = {
+                "symbol": symbol, "action": "time_exit_submitted",
+                "exit_order": order, "exit_reason": "swing_max_holding_period",
+                "holding_days": round((timestamp - int(held_position.opened_at)) / 86400, 4),
+                "maximum_holding_days": cfg.swing_max_holding_days,
+                "reason": "حداکثر زمان نگهداری موتور چندروزه به پایان رسید؛ خروج با دفتر سفارش فعلی شبیه‌سازی شد",
+            }
+            _attach_realized_exit_pnl(
+                action_record, broker, symbol, before_quantity,
+                before_entry_cost, before_realized_pnl,
+            )
+            actions.append(action_record)
+            continue
+
+        # For ordinary and swing trades (never explosive trades), realize one
+        # third only after the executable bid VWAP implies the configured NET
+        # gain after exit fee and conservative slippage.
+        if held_position.strategy != "explosive" and not held_position.partial_profit_taken:
+            partial_quantity = held_position.quantity * Decimal(str(cfg.partial_profit_fraction))
+            partial_vwap = _sell_vwap_for_quantity(book, partial_quantity)
+            if partial_vwap is not None and held_position.average_entry_price > 0:
+                estimated_net_return = (
+                    partial_vwap * (Decimal("1") - Decimal(str(cfg.fee_rate)))
+                    * (Decimal("1") - Decimal(str(cfg.exit_slippage_rate)))
+                    / held_position.average_entry_price - Decimal("1")
+                ) * Decimal("100")
+                if estimated_net_return >= Decimal(str(cfg.partial_profit_net_percent)):
+                    before_quantity = held_position.quantity
+                    before_entry_cost = held_position.total_entry_cost
+                    before_realized_pnl = held_position.realized_pnl_accumulated
+                    order = broker.submit_market_sell(
+                        symbol, book, quantity=partial_quantity,
+                        fee_rate=cfg.fee_rate, timestamp=timestamp,
+                    )
+                    filled = Decimal(str(order.get("filled_quantity") or "0"))
+                    if filled >= partial_quantity - Decimal("0.00000001"):
+                        held_position.partial_profit_taken = True
+                    action_record = {
+                        "symbol": symbol,
+                        "action": "partial_profit_submitted",
+                        "exit_order": order,
+                        "target_net_profit_percent": cfg.partial_profit_net_percent,
+                        "estimated_net_profit_percent": round(float(estimated_net_return), 4),
+                        "requested_fraction": cfg.partial_profit_fraction,
+                        "partial_profit_taken": held_position.partial_profit_taken,
+                        "reason": "یک‌سوم موقعیت پس از رسیدن سود خالص قابل‌اجرا به آستانه تعیین‌شده فروخته شد",
+                    }
+                    _attach_realized_exit_pnl(
+                        action_record, broker, symbol, before_quantity,
+                        before_entry_cost, before_realized_pnl,
+                    )
+                    actions.append(action_record)
+
         if atr is None:
             # Missing ATR/support must not disable the dedicated explosive
             # exit policy. It can still protect/realize a short-wave result

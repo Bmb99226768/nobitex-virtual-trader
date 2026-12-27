@@ -407,5 +407,82 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertEqual(report["actions"][0]["action"], "monitoring_unavailable")
         self.assertEqual(report["errors"][0]["error"], "insufficient_executable_bid_depth")
 
+    def test_non_explosive_trade_takes_one_third_after_three_percent_net_profit(self):
+        broker = PaperBroker()
+        entry_book = {
+            "bids": [{"price_toman": "11990", "quantity": "10000"}],
+            "asks": [{"price_toman": "12010", "quantity": "10000"}],
+        }
+        broker.submit_market_buy(
+            "AAAIRT", entry_book, budget_toman=500000,
+            fee_rate=0.001, timestamp=1,
+        )
+        position = broker.positions["AAAIRT"]
+        position.strategy = "swing"
+        position.stop_price = Decimal("11000")
+        position.initial_stop_price = Decimal("11000")
+        row = market_row("watch")
+        row["price_toman"] = "12510"
+        row["order_book"] = {
+            "spread_percent": 0.16,
+            "bids": [{"price_toman": "12500", "quantity": "10000"}],
+            "asks": [{"price_toman": "12520", "quantity": "10000"}],
+        }
+        report = execute_paper_cycle(
+            broker, {"results": [row]}, timestamp=2,
+            config=PaperExecutionConfig(fee_rate=0.001, exit_slippage_rate=0.001),
+        )
+        self.assertIn("AAAIRT", broker.positions)
+        self.assertTrue(broker.positions["AAAIRT"].partial_profit_taken)
+        partial = next(x for x in report["actions"] if x["action"] == "partial_profit_submitted")
+        self.assertGreaterEqual(partial["estimated_net_profit_percent"], 3.0)
+        self.assertAlmostEqual(partial["requested_fraction"], 1 / 3)
+        restored = PaperBroker.restore(broker.snapshot())
+        self.assertTrue(restored.positions["AAAIRT"].partial_profit_taken)
+
+    def test_swing_position_exits_after_five_days(self):
+        broker = PaperBroker()
+        entry_book = {
+            "bids": [{"price_toman": "11990", "quantity": "10000"}],
+            "asks": [{"price_toman": "12010", "quantity": "10000"}],
+        }
+        broker.submit_market_buy(
+            "AAAIRT", entry_book, budget_toman=500000,
+            fee_rate=0.001, timestamp=1,
+        )
+        position = broker.positions["AAAIRT"]
+        position.strategy = "swing"
+        position.stop_price = Decimal("10000")
+        position.initial_stop_price = Decimal("10000")
+        row = market_row("watch")
+        report = execute_paper_cycle(
+            broker, {"results": [row]}, timestamp=1 + 5 * 86400,
+            config=PaperExecutionConfig(fee_rate=0.001, swing_max_holding_days=5),
+        )
+        self.assertNotIn("AAAIRT", broker.positions)
+        self.assertEqual(report["paper_orders_executed"], 1)
+        time_exit = next(x for x in report["actions"] if x["action"] == "time_exit_submitted")
+        self.assertEqual(time_exit["exit_reason"], "swing_max_holding_period")
+        self.assertGreaterEqual(time_exit["holding_days"], 5.0)
+
+    def test_swing_position_is_not_time_exited_before_five_days(self):
+        broker = PaperBroker()
+        entry_book = {
+            "bids": [{"price_toman": "11990", "quantity": "10000"}],
+            "asks": [{"price_toman": "12010", "quantity": "10000"}],
+        }
+        broker.submit_market_buy(
+            "AAAIRT", entry_book, budget_toman=500000,
+            fee_rate=0.001, timestamp=1,
+        )
+        broker.positions["AAAIRT"].strategy = "swing"
+        row = market_row("watch")
+        report = execute_paper_cycle(
+            broker, {"results": [row]}, timestamp=1 + 4 * 86400,
+            config=PaperExecutionConfig(fee_rate=0.001, swing_max_holding_days=5),
+        )
+        self.assertIn("AAAIRT", broker.positions)
+        self.assertFalse(any(x.get("action") == "time_exit_submitted" for x in report["actions"]))
+
 if __name__ == "__main__":
     unittest.main()
