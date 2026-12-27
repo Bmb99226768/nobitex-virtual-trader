@@ -276,6 +276,38 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(calls, ["آغاز موج"])
         self.assertTrue(saved_payloads[0]["wave_states"]["AAAIRT"]["active"])
 
+    def test_bale_notification_switch_suppresses_alerts_and_trade_messages(self):
+        calls = []
+        broker = PaperBroker()
+        state = {"ok": True, "version": 2, "broker_snapshot": broker.snapshot(),
+                 "wave_states": {}, "last_scanned_symbol": None}
+
+        def request_json(url, *, method="GET", token, payload=None, timeout=20):
+            if url.endswith("/internal/control"):
+                return {"ok": True, "paused": False}
+            if method == "GET":
+                return state
+            return {"ok": True, "saved": True, "version": 3}
+
+        def wave_classifier(symbol, analysis, previous_state=None, *, now):
+            return {"state": {"active": True},
+                    "alert": {"type": "wave_start", "message": "آغاز موج"}}
+
+        with patch.dict("os.environ", {"BALE_NOTIFICATIONS_ENABLED": "false"}):
+            result = run_once(
+                bridge_url="https://worker.example", bridge_token="secret",
+                batch_size=1, request_delay_seconds=0, now=123,
+                market_client=FakeMarketClient(), request_json=request_json,
+                bale_sender=lambda *args, **kwargs: calls.append(args[0]) or {"sent": True},
+                analysis_fn=fake_analysis, wave_classifier=wave_classifier,
+            )
+
+        self.assertFalse(result["bale_notifications_enabled"])
+        self.assertEqual(result["alerts_generated"], 1)
+        self.assertEqual(result["alerts_sent"], 0)
+        self.assertEqual(result["paper_notifications_sent"], 0)
+        self.assertEqual(calls, [])
+
     def test_open_position_valuation_reports_net_estimate_from_bid_depth(self):
         from decimal import Decimal
         from virtual_trader.paper_broker import PaperBroker
