@@ -39,9 +39,9 @@ class PauseRoutingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_market_watch_still_obeys_durable_pause_switch(self):
         database = object()
-        with patch("worker.read_trader_paused", new_callable=AsyncMock) as read_paused:
+        with patch("runtime.market_watch_pause.read_trader_paused", new_callable=AsyncMock) as read_paused:
             read_paused.return_value = True
-            result = await _market_watch_entry_paused(
+            result = await market_watch_entry_paused(
                 database, {"type": "market_watch", "stage": "early_watch"}
             )
 
@@ -49,8 +49,8 @@ class PauseRoutingTests(unittest.IsolatedAsyncioTestCase):
         read_paused.assert_awaited_once_with(database)
 
     async def test_invalid_event_does_not_read_pause_state_before_validation(self):
-        with patch("worker.read_trader_paused", new_callable=AsyncMock) as read_paused:
-            result = await _market_watch_entry_paused(object(), {"type": "unknown"})
+        with patch("runtime.market_watch_pause.read_trader_paused", new_callable=AsyncMock) as read_paused:
+            result = await market_watch_entry_paused(object(), {"type": "unknown"})
 
         self.assertFalse(result)
         read_paused.assert_not_awaited()
