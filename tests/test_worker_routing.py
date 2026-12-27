@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from worker import _market_watch_entry_paused
+from runtime.market_watch_pause import market_watch_entry_paused
 
 from worker_utils import request_path
 
@@ -29,8 +29,8 @@ class WorkerRequestPathTests(unittest.TestCase):
 class PauseRoutingTests(unittest.IsolatedAsyncioTestCase):
     async def test_position_watch_skips_pause_query_so_exits_keep_running(self):
         database = object()
-        with patch("worker.read_trader_paused", new_callable=AsyncMock) as read_paused:
-            result = await _market_watch_entry_paused(
+        with patch("runtime.market_watch_pause.read_trader_paused", new_callable=AsyncMock) as read_paused:
+            result = await market_watch_entry_paused(
                 database, {"type": "position_watch", "stage": "position_tick"}
             )
 
