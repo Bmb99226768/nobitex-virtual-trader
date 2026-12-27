@@ -1,0 +1,81 @@
+name: Deploy Staging Worker Code Only (No D1 Migrations)
+
+on:
+  push:
+    branches:
+      - "staging/independent-explosive-paper-entry"
+    paths:
+      - "worker.py"
+      - "runtime/**"
+      - "market_data/**"
+      - "virtual_trader/**"
+      - "storage/**"
+      - "wrangler.staging.jsonc"
+      - ".github/workflows/deploy-staging-worker-code-only.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nobitex-staging-worker-code-only
+  cancel-in-progress: false
+
+jobs:
+  deploy-worker:
+    # Deliberate manual gate: merging a PR must never deploy automatically.
+    # A separate, explicitly marked commit is required to deploy this Worker.
+    if: startsWith(github.event.head_commit.message, '[deploy-staging-worker-code-only]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
+    steps:
+      - name: Checkout isolated staging branch
+        uses: actions/checkout@v4
+        with:
+          ref: staging/independent-explosive-paper-entry
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install Python Worker dependencies
+        run: uv sync
+
+      - name: Verify staging-only target configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq '"name": "nobitex-virtual-trader-staging"' wrangler.staging.jsonc
+          grep -Fq '"database_name": "nobitex-virtual-history-staging"' wrangler.staging.jsonc
+          test -n "$CLOUDFLARE_API_TOKEN"
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/user/tokens/verify")"
+          echo "$response" | jq -e '.success == true and .result.status == "active"'
+
+      - name: Run Python tests before code-only deployment
+        run: uv run python -m unittest discover -s tests -p "test_*.py" -v
+
+      # This workflow intentionally does not apply D1 migrations, rotate secrets,
+      # or deploy the realtime sidecar. It is only for Worker code with no schema change.
+      - name: Deploy Python Worker to the isolated staging service
+        run: uv run pywrangler deploy --config wrangler.staging.jsonc
+
+      - name: Verify read-only staging Worker response
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --fail-with-body --silent --show-error --max-time 20 \
+            "https://nobitex-virtual-trader-staging.maryam-bahram95.workers.dev/")"
+          echo "$response" | jq -e '.ok == true and .mode == "read_only" and .trading_enabled == false'

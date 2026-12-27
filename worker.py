@@ -9,6 +9,7 @@ from decimal import Decimal
 from runtime.state_bridge import StateBridgeError, read_persistent_state, write_persistent_state
 from runtime.market_watch_handler import MarketWatchEventError, process_market_watch_event
 from runtime.control_state import RuntimeControlError, read_trader_paused, set_trader_paused
+from runtime.market_watch_pause import market_watch_entry_paused
 from storage.d1_history_archive import D1HistoricalArchive, D1HistoryArchiveError
 from urllib.parse import parse_qs, urlsplit
 
@@ -217,12 +218,14 @@ class Default(WorkerEntrypoint):
             if not token or not hmac.compare_digest(supplied, expected):
                 return _json_response({"ok": False, "error": "unauthorized"}, 401)
             try:
-                if await read_trader_paused(getattr(self.env, "DB", None)):
+                payload = await request.json()
+                # position_watch is exit-only and must remain active even when
+                # entries are paused; the handler independently forbids new entries.
+                if await market_watch_entry_paused(getattr(self.env, "DB", None), payload):
                     return _json_response({
                         "ok": True, "paused": True, "processed": False,
                         "reason": "trader_paused", "paper_orders_executed": 0,
                     }, 423)
-                payload = await request.json()
                 result = await process_market_watch_event(self.env, payload)
                 if result.get("reason") == "state_version_conflict":
                     return _json_response({"ok": False, **result}, 409)
