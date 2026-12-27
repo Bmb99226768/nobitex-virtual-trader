@@ -24,7 +24,7 @@ jobs:
   deploy-worker:
     # Deliberate manual gate: merging a PR must never deploy automatically.
     # A separate, explicitly marked commit is required to deploy this Worker.
-    if: contains(github.event.head_commit.message, '[deploy-staging-worker-code-only]')
+    if: startsWith(github.event.head_commit.message, '[deploy-staging-worker-code-only]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
