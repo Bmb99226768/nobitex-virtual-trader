@@ -1,3 +1,5 @@
+import threading
+import time
 import unittest
 from decimal import Decimal
 from types import SimpleNamespace
@@ -68,6 +70,55 @@ class ScanCycleTests(unittest.TestCase):
         self.assertTrue(all(item["elapsed_ms"] >= 0 for item in result["slowest_symbols"]))
         self.assertFalse(result["order_authorized"])
         self.assertEqual(result["paper_orders_executed"], 0)
+
+    def test_bounded_concurrent_fetch_preserves_market_result_order(self):
+        class ConcurrentClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.active_requests = 0
+                self.max_active_requests = 0
+                self.request_lock = threading.Lock()
+
+            def _tracked(self, callback):
+                with self.request_lock:
+                    self.active_requests += 1
+                    self.max_active_requests = max(
+                        self.max_active_requests, self.active_requests
+                    )
+                try:
+                    time.sleep(0.02)
+                    return callback()
+                finally:
+                    with self.request_lock:
+                        self.active_requests -= 1
+
+            def get_candles(self, symbol, resolution, count):
+                return self._tracked(
+                    lambda: super(ConcurrentClient, self).get_candles(
+                        symbol, resolution, count
+                    )
+                )
+
+            def get_order_book(self, symbol):
+                return self._tracked(
+                    lambda: super(ConcurrentClient, self).get_order_book(symbol)
+                )
+
+        client = ConcurrentClient()
+        result = run_scan_cycle(
+            client, batch_size=3, now=123, request_delay_seconds=0,
+            max_concurrency=3, analysis_fn=fake_analysis,
+            wave_classifier=fake_wave,
+        )
+
+        self.assertGreater(client.max_active_requests, 1)
+        self.assertLessEqual(client.max_active_requests, 3)
+        self.assertEqual(
+            [item["symbol"] for item in result["results"]],
+            ["AAAIRT", "BBBIRT", "CCCIRT"],
+        )
+        self.assertEqual(result["max_concurrency"], 3)
+        self.assertEqual(result["scanned_market_count"], 3)
 
     def test_default_cycle_scans_entire_eligible_universe(self):
         client = FakeClient()
@@ -232,6 +283,8 @@ class ScanCycleTests(unittest.TestCase):
             run_scan_cycle(client, batch_size=0)
         with self.assertRaises(ValueError):
             run_scan_cycle(client, request_delay_seconds=-1)
+        with self.assertRaises(ValueError):
+            run_scan_cycle(client, max_concurrency=0)
 
 
 if __name__ == "__main__":
