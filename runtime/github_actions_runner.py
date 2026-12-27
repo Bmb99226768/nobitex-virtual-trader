@@ -336,7 +336,31 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         str(item.get("symbol", "")).upper(): item
         for item in execution.get("actions", []) if isinstance(item, dict)
     }
+    # Keep a compact decision record for EVERY scanned market, not only
+    # candidates. This makes a zero-entry cycle explainable without guessing
+    # which hidden gate rejected a symbol.
     entry_diagnostics = []
+    entry_reason_counts = {}
+    entry_block_counts = {}
+
+    def collect_decision_text(engine, decision):
+        decision = decision if isinstance(decision, dict) else {}
+        reasons = decision.get("reasons") or []
+        blocks = decision.get("blocks") or []
+        if isinstance(reasons, str):
+            reasons = [reasons]
+        if isinstance(blocks, str):
+            blocks = [blocks]
+        reasons = [str(value) for value in reasons if value]
+        blocks = [str(value) for value in blocks if value]
+        for reason in reasons:
+            key = f"{engine}: {reason}"
+            entry_reason_counts[key] = entry_reason_counts.get(key, 0) + 1
+        for reason in blocks:
+            key = f"{engine}: {reason}"
+            entry_block_counts[key] = entry_block_counts.get(key, 0) + 1
+        return reasons, blocks
+
     for row in scan.get("results", []):
         analysis = row.get("analysis") or {}
         ordinary = row.get("ordinary_opportunity") or {}
@@ -344,28 +368,44 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         swing = row.get("swing_opportunity") or {}
         setup = analysis.get("setup") or {}
         fast = ((analysis.get("short_wave") or {}).get("fast_momentum") or {})
-        if not (
-            explosive.get("stage") == "explosive_entry_candidate"
-            or swing.get("stage") == "swing_entry_candidate"
-            or setup.get("stage") == "momentum_alert"
-            or fast.get("early_impulse") is True
-        ):
-            continue
         symbol = str(row.get("symbol", "")).upper()
+
+        ordinary_reasons, ordinary_blocks = collect_decision_text("ordinary", ordinary)
+        explosive_reasons, explosive_blocks = collect_decision_text("explosive", explosive)
+        swing_reasons, swing_blocks = collect_decision_text("swing", swing)
+        setup_reasons, setup_blocks = collect_decision_text("setup", setup)
+
         entry_diagnostics.append({
             "symbol": symbol,
-            "ordinary_stage": ordinary.get("stage"),
-            "ordinary_score": ordinary.get("score"),
-            "ordinary_reasons": ordinary.get("reasons") or [],
-            "ordinary_blocks": ordinary.get("blocks") or [],
-            "explosive_stage": explosive.get("stage"),
-            "explosive_reasons": explosive.get("reasons") or [],
-            "swing_stage": swing.get("stage"),
-            "swing_score": swing.get("score"),
-            "swing_metrics": swing.get("metrics") or {},
-            "swing_reasons": swing.get("reasons") or [],
-            "setup_stage": setup.get("stage"),
-            "setup_entry_context": setup.get("entry_context") or {},
+            "price_toman": row.get("price_toman"),
+            "price_source": row.get("price_source"),
+            "analysis_status": analysis.get("status"),
+            "ordinary": {
+                "stage": ordinary.get("stage"),
+                "score": ordinary.get("score"),
+                "reasons": ordinary_reasons,
+                "blocks": ordinary_blocks,
+            },
+            "explosive": {
+                "stage": explosive.get("stage"),
+                "score": explosive.get("score"),
+                "reasons": explosive_reasons,
+                "blocks": explosive_blocks,
+                "short_window_returns": explosive.get("short_window_returns"),
+            },
+            "swing": {
+                "stage": swing.get("stage"),
+                "score": swing.get("score"),
+                "reasons": swing_reasons,
+                "blocks": swing_blocks,
+                "metrics": swing.get("metrics") or {},
+            },
+            "setup": {
+                "stage": setup.get("stage"),
+                "reasons": setup_reasons,
+                "blocks": setup_blocks,
+                "entry_context": setup.get("entry_context") or {},
+            },
             "fast_momentum": {
                 "early_impulse": fast.get("early_impulse"),
                 "volume_demand_confirmed": fast.get("volume_demand_confirmed"),
@@ -373,6 +413,14 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
             },
             "paper_action": action_by_symbol.get(symbol),
         })
+
+    def ranked_counts(counts):
+        return [
+            {"reason": reason, "count": count}
+            for reason, count in sorted(
+                counts.items(), key=lambda item: (-item[1], item[0])
+            )
+        ]
 
     position_valuations = _open_position_valuation(broker, scan)
     summary = {
@@ -388,7 +436,10 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "scan_elapsed_seconds": scan_elapsed_seconds,
         "request_metrics": scan.get("request_metrics", {}),
         "slowest_symbols": scan.get("slowest_symbols", []),
-        "entry_diagnostics": entry_diagnostics[:12],
+        "entry_diagnostic_markets": len(entry_diagnostics),
+        "entry_diagnostics": entry_diagnostics,
+        "entry_reason_counts": ranked_counts(entry_reason_counts),
+        "entry_block_counts": ranked_counts(entry_block_counts),
         "ordinary_entry_stages": ordinary_stages,
         "explosive_stages": explosive_stages,
         "swing_stages": swing_stages,
