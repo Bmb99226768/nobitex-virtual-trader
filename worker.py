@@ -9,6 +9,7 @@ from decimal import Decimal
 from runtime.state_bridge import StateBridgeError, read_persistent_state, write_persistent_state
 from runtime.market_watch_handler import MarketWatchEventError, process_market_watch_event
 from runtime.control_state import RuntimeControlError, read_trader_paused, set_trader_paused
+from runtime.market_watch_pause import market_watch_entry_paused
 from storage.d1_history_archive import D1HistoricalArchive, D1HistoryArchiveError
 from urllib.parse import parse_qs, urlsplit
 
@@ -64,13 +65,6 @@ async def _dispatch_paper_cycle(env, trigger: str) -> None:
             f"GitHub workflow dispatch failed: HTTP {response.status}; {detail}"
         )
     print(f"GitHub paper cycle dispatched successfully; trigger={trigger}; batch_size=162")
-
-
-async def _market_watch_entry_paused(database, payload: dict) -> bool:
-    """Pause only entry-triggering market watches; position watches must keep managing exits."""
-    if not isinstance(payload, dict) or payload.get("type") != "market_watch":
-        return False
-    return await read_trader_paused(database)
 
 
 async def _record_cron_event(database, event_type: str, payload: dict) -> bool:
@@ -227,7 +221,7 @@ class Default(WorkerEntrypoint):
                 payload = await request.json()
                 # position_watch is exit-only and must remain active even when
                 # entries are paused; the handler independently forbids new entries.
-                if await _market_watch_entry_paused(getattr(self.env, "DB", None), payload):
+                if await market_watch_entry_paused(getattr(self.env, "DB", None), payload):
                     return _json_response({
                         "ok": True, "paused": True, "processed": False,
                         "reason": "trader_paused", "paper_orders_executed": 0,
