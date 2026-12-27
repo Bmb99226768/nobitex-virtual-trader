@@ -66,6 +66,13 @@ async def _dispatch_paper_cycle(env, trigger: str) -> None:
     print(f"GitHub paper cycle dispatched successfully; trigger={trigger}; batch_size=162")
 
 
+async def _market_watch_entry_paused(database, payload: dict) -> bool:
+    """Pause only entry-triggering market watches; position watches must keep managing exits."""
+    if not isinstance(payload, dict) or payload.get("type") != "market_watch":
+        return False
+    return await read_trader_paused(database)
+
+
 async def _record_cron_event(database, event_type: str, payload: dict) -> bool:
     """Best-effort durable audit trail for scheduled Worker invocations."""
     if database is None:
@@ -217,12 +224,14 @@ class Default(WorkerEntrypoint):
             if not token or not hmac.compare_digest(supplied, expected):
                 return _json_response({"ok": False, "error": "unauthorized"}, 401)
             try:
-                if await read_trader_paused(getattr(self.env, "DB", None)):
+                payload = await request.json()
+                # position_watch is exit-only and must remain active even when
+                # entries are paused; the handler independently forbids new entries.
+                if await _market_watch_entry_paused(getattr(self.env, "DB", None), payload):
                     return _json_response({
                         "ok": True, "paused": True, "processed": False,
                         "reason": "trader_paused", "paper_orders_executed": 0,
                     }, 423)
-                payload = await request.json()
                 result = await process_market_watch_event(self.env, payload)
                 if result.get("reason") == "state_version_conflict":
                     return _json_response({"ok": False, **result}, 409)
