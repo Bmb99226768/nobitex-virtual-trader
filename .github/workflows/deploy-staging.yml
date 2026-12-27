@@ -16,6 +16,9 @@ concurrency:
 
 jobs:
   deploy-staging:
+    # A merge to staging must not deploy by itself. Full deployment requires
+    # an explicit workflow dispatch or a separately approved marker commit.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-staging-full]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
