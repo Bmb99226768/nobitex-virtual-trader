@@ -348,6 +348,11 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result["state_version"], 1)
         self.assertEqual(result["paper_orders_executed"], 0)
         self.assertFalse(result["trading_enabled"])
+        self.assertEqual(result["entry_diagnostic_markets"], 1)
+        self.assertEqual(result["entry_diagnostics"][0]["symbol"], "AAAIRT")
+        self.assertIn("ordinary", result["entry_diagnostics"][0])
+        self.assertIn("explosive", result["entry_diagnostics"][0])
+        self.assertIn("swing", result["entry_diagnostics"][0])
 
 
 if __name__ == "__main__":
