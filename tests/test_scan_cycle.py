@@ -170,6 +170,28 @@ class ScanCycleTests(unittest.TestCase):
         self.assertEqual(result["wave_states"]["CCCIRT"]["seen_at"], 456)
         self.assertIsNone(result["last_scanned_symbol"])
 
+    def test_analysis_failure_isolated_and_scan_continues(self):
+        client = FakeClient()
+
+        def flaky_analysis(**kwargs):
+            if kwargs["symbol"] == "AAAIRT":
+                raise RuntimeError("analysis failed")
+            return fake_analysis(**kwargs)
+
+        result = run_scan_cycle(
+            client, batch_size=3, now=457, request_delay_seconds=0,
+            max_concurrency=3, analysis_fn=flaky_analysis,
+            wave_classifier=fake_wave,
+        )
+
+        self.assertEqual(result["failed_market_count"], 1)
+        self.assertEqual(result["scanned_market_count"], 2)
+        self.assertEqual(
+            [item["symbol"] for item in result["results"]],
+            ["BBBIRT", "CCCIRT"],
+        )
+        self.assertEqual(result["failures"][0]["symbol"], "AAAIRT")
+
     def test_middle_failure_does_not_skip_market_on_next_rotation(self):
         client = FakeClient()
         original = client.get_candles
