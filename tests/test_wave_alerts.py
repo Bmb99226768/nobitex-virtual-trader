@@ -144,15 +144,42 @@ class WaveAlertTests(unittest.TestCase):
         self.assertEqual(progress["state"]["start_price"], 900.0)
         self.assertEqual(progress["state"]["notified_return_milestones"], [3, 6, 10, 15])
 
-    def test_active_wave_sends_periodic_update_after_ten_minutes(self):
+    def test_active_wave_sends_periodic_update_after_three_hours(self):
         fast = {"early_impulse": True, "windows": {"15m": 2.2},
                 "corroboration": ["حجم"]}
         first = classify_wave_alert("HOMEIRT", analysis(price=900, fast=fast), now=1000)
         update = classify_wave_alert(
-            "HOMEIRT", analysis(price=920), first["state"], now=1600
+            "HOMEIRT", analysis(price=920), first["state"], now=11800
         )
         self.assertEqual(update["alert"]["type"], "wave_periodic_update")
         self.assertIn("+2.22٪", update["alert"]["message"])
+
+
+    def test_intraday_wave_expires_after_six_hours(self):
+        fast = {"early_impulse": True, "windows": {"15m": 2.2},
+                "corroboration": ["حجم"]}
+        first = classify_wave_alert("CFGIRT", analysis(price=100, fast=fast), now=1000)
+        expired = classify_wave_alert(
+            "CFGIRT", analysis(price=112), first["state"], now=1000 + 21600
+        )
+        self.assertFalse(expired["state"]["active"])
+        self.assertEqual(expired["state"]["last_stage"], "expired_time")
+        self.assertEqual(expired["alert"]["type"], "wave_expired")
+        self.assertIn("6 ساعت", expired["alert"]["message"])
+
+    def test_expired_wave_does_not_restart_during_rearm_cooldown(self):
+        fast = {"early_impulse": True, "windows": {"15m": 2.2},
+                "corroboration": ["حجم"]}
+        first = classify_wave_alert("CFGIRT", analysis(price=100, fast=fast), now=1000)
+        expired = classify_wave_alert(
+            "CFGIRT", analysis(price=112), first["state"], now=1000 + 21600
+        )
+        again = classify_wave_alert(
+            "CFGIRT", analysis(price=113, fast=fast), expired["state"],
+            now=1000 + 21600 + 1800
+        )
+        self.assertIsNone(again["alert"])
+        self.assertFalse(again["state"]["active"])
 
     def test_only_irt_symbols_are_allowed(self):
         with self.assertRaises(ValueError):
