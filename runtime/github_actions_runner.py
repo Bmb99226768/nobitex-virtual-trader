@@ -306,19 +306,8 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
     paper_sent = 0
     paper_failed = 0
     if notifications_enabled:
-        # Wave alerts are informational and independent of paper-entry approval.
-        # Send them only after the updated wave state is durably persisted.
-        for alert in scan.get("alerts", []):
-            if not isinstance(alert, dict):
-                continue
-            message = str(alert.get("message") or "").strip()
-            if not message:
-                continue
-            result = bale_sender(message, token=bale_token, chat_id=bale_chat_id)
-            if result.get("sent"):
-                alert_sent += 1
-            else:
-                alert_failed += 1
+        # Informational wave/candidate alerts are disabled in this isolated trial.
+        # Only actual virtual fills and position-management events may notify.
 
         # Simulated trade fills remain a separate notification category.
         for event in _paper_trade_messages(execution["actions"]):
