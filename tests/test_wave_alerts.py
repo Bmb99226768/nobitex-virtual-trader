@@ -116,19 +116,19 @@ class WaveAlertTests(unittest.TestCase):
         first = classify_wave_alert("PONSIRT", analysis(fast=fast), now=1000)
         stronger = classify_wave_alert(
             "PONSIRT", analysis(h1=3.0, h2=3.6, h3=4.6, d1=3.0, d2=4.0),
-            first["state"], now=14000,
+            first["state"], now=14000, max_watch_seconds=43200,
         )
         self.assertEqual(stronger["alert"]["type"], "wave_strengthening")
         weaker = classify_wave_alert(
             "PONSIRT", analysis(h1=-1.0, price=99.0),
-            stronger["state"], now=28000,
+            stronger["state"], now=28000, max_watch_seconds=43200,
         )
         self.assertIsNone(weaker["alert"])
         self.assertEqual(weaker["state"]["last_stage"], "weakening")
         entry = classify_wave_alert(
             "PONSIRT", analysis(h1=3.0, h2=3.6, h3=4.6, d1=3.0, d2=4.0,
                                 stage="buy_confirmed"),
-            stronger["state"], now=15000,
+            stronger["state"], now=15000, max_watch_seconds=43200,
         )
         self.assertEqual(entry["alert"]["type"], "entry_candidate")
 
