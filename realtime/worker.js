@@ -411,7 +411,7 @@ export default {
     const id = env.STREAM_COORDINATOR.idFromName(coordinatorName);
     const headers = new Headers(request.headers);
     headers.set(VERIFIED_CONTROL_HEADER, "true");
-    const internalRequest = legacyStop || legacyStopV2
+    const internalRequest = legacyStop || legacyStopV2 || legacyStopV3
       ? new Request(new URL("/stop", request.url), { method: "POST", headers })
       : new Request(request, { headers });
     return env.STREAM_COORDINATOR.get(id).fetch(internalRequest);
