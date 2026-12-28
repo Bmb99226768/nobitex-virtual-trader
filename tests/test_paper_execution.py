@@ -6,7 +6,7 @@ from virtual_trader.paper_execution import PaperExecutionConfig, execute_paper_c
 from virtual_trader.strategy import score_explosive_opportunity
 
 
-def market_row(stage="swing_entry_candidate"):
+def market_row(stage="explosive_entry_candidate"):
     candles = []
     for i in range(20):
         candles.append({
@@ -18,7 +18,8 @@ def market_row(stage="swing_entry_candidate"):
         "symbol": "AAAIRT",
         "price_toman": "12000",
         "ordinary_opportunity": {"stage": stage},
-        "explosive_opportunity": {"stage": "watch"},
+        "explosive_opportunity": {"stage": stage, "score": 5,
+                              "entry_authorized": stage == "explosive_entry_candidate"},
         "swing_opportunity": {"stage": stage, "score": 80,
                               "entry_authorized": stage == "swing_entry_candidate"},
         "analysis": {
@@ -45,17 +46,17 @@ class PaperExecutionTests(unittest.TestCase):
         )
         self.assertEqual(len(broker.positions), 1)
         self.assertEqual(report["paper_orders_executed"], 1)
-        self.assertEqual(broker.positions["AAAIRT"].strategy, "swing")
-        self.assertEqual(report["actions"][0]["entry_engine"], "swing")
-        self.assertEqual(report["actions"][0]["entry_timeframe"], "4h")
+        self.assertEqual(broker.positions["AAAIRT"].strategy, "explosive")
+        self.assertEqual(report["actions"][0]["entry_engine"], "explosive")
+        self.assertEqual(report["actions"][0]["entry_timeframe"], "5m")
         self.assertEqual(report["risk_budget_per_trade_toman"], "100000.0")
         position = broker.positions["AAAIRT"]
         self.assertIsNotNone(position.stop_price)
         self.assertLess(position.stop_price, position.average_entry_price)
         self.assertLessEqual(position.total_entry_cost, Decimal("1666667"))
         diagnostics = report["actions"][0]["stop_diagnostics"]
-        self.assertEqual(diagnostics["timeframe"], "4h")
-        self.assertEqual(diagnostics["atr"], 240.0)
+        self.assertEqual(diagnostics["timeframe"], "5m")
+        self.assertEqual(diagnostics["atr"], 100.0)
         self.assertEqual(diagnostics["support"], 11800.0)
         self.assertGreater(diagnostics["reference_stop_selected"], 0)
         self.assertGreater(diagnostics["reference_stop_distance_percent"], 0)
@@ -290,7 +291,11 @@ class PaperExecutionTests(unittest.TestCase):
         for symbol, score in (("AAAIRT", 65), ("BBBIRT", 95), ("CCCIRT", 80), ("DDDIRT", 70)):
             row = market_row()
             row["symbol"] = symbol
-            row["swing_opportunity"]["score"] = score
+            row["explosive_opportunity"] = {
+                "stage": "explosive_entry_candidate",
+                "score": score,
+                "entry_authorized": True,
+            }
             rows.append(row)
         report = execute_paper_cycle(broker, {"results": rows}, timestamp=10)
         self.assertEqual(set(broker.positions), {"BBBIRT", "CCCIRT", "DDDIRT"})
@@ -302,6 +307,7 @@ class PaperExecutionTests(unittest.TestCase):
         for symbol in ("AAAIRT", "BBBIRT", "CCCIRT", "DDDIRT"):
             row = market_row()
             row["symbol"] = symbol
+            row["explosive_opportunity"]["entry_authorized"] = True
             rows.append(row)
         report = execute_paper_cycle(broker, {"results": rows}, timestamp=10)
         self.assertEqual(len(broker.positions), 3)
