@@ -271,7 +271,9 @@ test("realtime forwarding preserves bounded paper-engine diagnostics on failure"
           return new Response(JSON.stringify({
             ok: false,
             error: "market_watch_runtime_unavailable",
-            error_type: "D1RepositoryError",
+            error_type: "StateBridgeError",
+            cause_type: "ValueError",
+            detail: "unsupported state event type",
           }), {
             status: 503, headers: { "content-type": "application/json" },
           });
@@ -294,7 +296,7 @@ test("realtime forwarding preserves bounded paper-engine diagnostics on failure"
     assert.equal(response.status, 502);
     assert.equal(
       payload.delivery_error,
-      "paper engine returned HTTP 503: market_watch_runtime_unavailable (D1RepositoryError)",
+      "paper engine returned HTTP 503: market_watch_runtime_unavailable (StateBridgeError) caused by ValueError — unsupported state event type",
     );
     await coordinator.fetch(request("/stop", { method: "POST" }));
   } finally {
@@ -335,7 +337,7 @@ test("public Worker authenticates control requests before routing to the Durable
   const allowed = await streamWorker.fetch(request("/health", { token: "edge-secret" }), env);
   assert.equal(allowed.status, 200);
   assert.deepEqual(forwarded, [{
-    id: "nobitex-public-markets-v4",
+    id: "nobitex-public-markets-v5",
     path: "/health",
     verified: "true",
   }]);
@@ -366,6 +368,16 @@ test("public Worker authenticates control requests before routing to the Durable
   assert.equal(legacyStopV3.status, 200);
   assert.deepEqual(forwarded[3], {
     id: "nobitex-public-markets-v3",
+    path: "/stop",
+    verified: "true",
+  });
+
+  const legacyStopV4 = await streamWorker.fetch(
+    request("/stop-legacy-v4", { method: "POST", token: "edge-secret" }), env,
+  );
+  assert.equal(legacyStopV4.status, 200);
+  assert.deepEqual(forwarded[4], {
+    id: "nobitex-public-markets-v4",
     path: "/stop",
     verified: "true",
   });
