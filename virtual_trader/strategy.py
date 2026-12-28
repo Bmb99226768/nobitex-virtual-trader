@@ -174,13 +174,9 @@ def score_explosive_opportunity(
                 "timeframe_structures": structures,
                 "reasons": ["ساختار ۵دقیقه هنوز نزولی است؛ ابتدا باید شکست زنده و تغییر فشار بازار تثبیت شود"],
             }
-        opposing = [tf for tf in ("15m", "1h", "4h") if structures[tf] == "downtrend"]
-        if opposing:
-            return {
-                "stage": "watch", "entry_authorized": False,
-                "timeframe_structures": structures,
-                "reasons": ["ساختار نزولی در تایم‌فریم " + "، ".join(opposing) + "؛ ورود انفجاری خلاف روند بالادست مسدود شد"],
-            }
+        # Higher timeframes are context, not hard vetoes for an intraday
+        # scalp. Fresh 5m impulse, 60m breakout, volume and book checks still
+        # apply, while position risk remains capped by the paper execution layer.
 
     if isinstance(order_book, dict):
         spread = _float(order_book.get("spread_percent"))
@@ -207,8 +203,8 @@ def score_explosive_opportunity(
         return {"stage": "watch",
                 "reasons": ["بازده زنده ۵، ۱۰ و ۱۵ دقیقه‌ای برای تأیید ورود کامل نیست"],
                 "entry_authorized": False}
-    if (return_5m < 0.70 or return_10m <= 0 or return_15m <= 0
-            or (return_10m < 1.10 and return_15m < 1.50)):
+    if (return_5m < 0.45 or return_10m <= 0 or return_15m <= 0
+            or (return_10m < 0.65 and return_15m < 0.90)):
         return {"stage": "watch",
                 "short_window_returns": {"5m": return_5m, "10m": return_10m, "15m": return_15m},
                 "reasons": ["شتاب زنده ۵ دقیقه‌ای مثبت نیست یا مومنتوم ۱۰/۱۵ دقیقه‌ای منفی است؛ احتمال توقف موج یا شروع برگشت وجود دارد"],
