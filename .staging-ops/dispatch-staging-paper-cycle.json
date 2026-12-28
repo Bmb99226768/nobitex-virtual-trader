@@ -1,0 +1,8 @@
+{
+  "requested_action": "run_one_full_universe_paper_cycle",
+  "target_worker": "nobitex-virtual-trader-staging",
+  "strategy_branch": "staging/independent-explosive-paper-entry",
+  "real_exchange_orders_enabled": false,
+  "informational_wave_notifications_enabled": false,
+  "date": "2026-12-28"
+}
