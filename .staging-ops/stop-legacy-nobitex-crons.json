@@ -8,5 +8,6 @@
     "nobitex-virtual-trader-staging"
   ],
   "real_exchange_orders_enabled": false,
-  "date": "2026-12-28"
+  "date": "2026-12-28",
+  "retry": 2
 }
