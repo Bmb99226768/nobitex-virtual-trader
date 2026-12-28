@@ -73,6 +73,13 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
     last_score = int(prior.get("last_score") or 0)
     alert = None
 
+    # After expiry, require momentum to disappear before a later impulse can
+    # start a genuinely new watch. A still-active old wave must not re-arm itself.
+    awaiting_fresh_impulse = bool(prior.get("awaiting_fresh_impulse"))
+    if not prior_active and awaiting_fresh_impulse:
+        if momentum:
+            return {"state": prior, "alert": None}
+        prior = {**prior, "awaiting_fresh_impulse": False}
     expired_recently = (
         prior.get("last_stage") == "expired_time"
         and now - int(prior.get("expired_at") or 0) < rearm_cooldown_seconds
@@ -140,6 +147,7 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         state = {
             **prior, "active": False, "last_stage": "expired_time",
             "expired_at": now, "last_price": price,
+            "awaiting_fresh_impulse": True,
         }
         return {"state": state, "alert": {
             "type": "wave_expired",
