@@ -164,6 +164,20 @@ class StrategyTests(unittest.TestCase):
         self.assertFalse(result["entry_authorized"])
 
 
+    def test_five_minute_downtrend_still_blocks_scalp_entry(self):
+        assessment = {
+            "stage": "explosive_candidate", "score": 5, "breakout": True, "live_short_impulse": True,
+            "live_returns": {"5m": 0.8, "10m": 1.2, "15m": 1.8},
+        }
+        result = score_explosive_opportunity(
+            symbol="TESTIRT", price_toman=50000, day_change_percent=2,
+            explosive_assessment=assessment,
+            order_book={"spread_percent": 0.4},
+            timeframe_structures={"5m": "downtrend", "15m": "uptrend", "1h": "uptrend", "4h": "uptrend"},
+        )
+        self.assertEqual(result["stage"], "watch")
+        self.assertFalse(result["entry_authorized"])
+
     def test_explosive_entry_can_trigger_in_five_minute_range_after_live_breakout(self):
         assessment = {
             "stage": "explosive_candidate", "score": 5, "breakout": True, "live_short_impulse": True,
@@ -191,9 +205,9 @@ class StrategyTests(unittest.TestCase):
             order_book={"spread_percent": 0.4},
             timeframe_structures={"5m": "uptrend", "15m": "downtrend", "1h": "uptrend", "4h": "range"},
         )
-        self.assertEqual(result["stage"], "watch")
-        self.assertFalse(result["entry_authorized"])
-        self.assertIn("15m", result["reasons"][0])
+        self.assertEqual(result["stage"], "explosive_entry_candidate")
+        self.assertTrue(result["entry_authorized"])
+        self.assertEqual(result["timeframe_structures"]["15m"], "downtrend")
 
 
     def test_explosive_entry_is_allowed_when_microstructure_is_confirmed(self):

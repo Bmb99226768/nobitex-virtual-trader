@@ -34,6 +34,11 @@ def book(*, imbalance=1.5, spread=0.4):
 
 
 class ExplosiveEntryTests(unittest.TestCase):
+    def test_one_hour_of_candles_is_enough_for_fast_scalp_detection(self):
+        result = assess_explosive_entry(candles(13), book())
+        self.assertNotEqual(result["stage"], "insufficient_data")
+        self.assertEqual(result["stage"], "explosive_candidate")
+
     def test_detects_early_price_volume_breakout_and_demand(self):
         result = assess_explosive_entry(candles(), book())
         self.assertEqual(result["stage"], "explosive_candidate")
