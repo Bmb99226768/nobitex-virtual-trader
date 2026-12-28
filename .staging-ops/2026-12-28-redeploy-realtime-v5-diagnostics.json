@@ -1,0 +1,6 @@
+{
+  "scope": "isolated_staging_only",
+  "purpose": "stop v4 stale Durable Object queue, start clean v5, and expose state bridge error detail",
+  "real_exchange_orders_enabled": false,
+  "date": "2026-12-28"
+}
