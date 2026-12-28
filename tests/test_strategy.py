@@ -191,9 +191,9 @@ class StrategyTests(unittest.TestCase):
             order_book={"spread_percent": 0.4},
             timeframe_structures={"5m": "uptrend", "15m": "downtrend", "1h": "uptrend", "4h": "range"},
         )
-        self.assertEqual(result["stage"], "watch")
-        self.assertFalse(result["entry_authorized"])
-        self.assertIn("15m", result["reasons"][0])
+        self.assertEqual(result["stage"], "explosive_entry_candidate")
+        self.assertTrue(result["entry_authorized"])
+        self.assertEqual(result["timeframe_structures"]["15m"], "downtrend")
 
 
     def test_explosive_entry_is_allowed_when_microstructure_is_confirmed(self):
