@@ -252,6 +252,57 @@ test("full event queue never evicts undelivered watch events", async () => {
 });
 
 
+test("realtime forwarding preserves bounded paper-engine diagnostics on failure", async () => {
+  FakeSocket.instances = [];
+  const previous = globalThis.WebSocket;
+  globalThis.WebSocket = FakeSocket;
+  try {
+    const ctx = context();
+    const env = {
+      STREAM_CONTROL_TOKEN: "secret",
+      STREAM_INTERNAL_TOKEN: "internal",
+      PAPER_ENGINE: {
+        async fetch(request) {
+          if (request.method === "GET") {
+            return new Response(JSON.stringify({ ok: true, open_position_symbols: [] }), {
+              status: 200, headers: { "content-type": "application/json" },
+            });
+          }
+          return new Response(JSON.stringify({
+            ok: false,
+            error: "market_watch_runtime_unavailable",
+            error_type: "D1RepositoryError",
+          }), {
+            status: 503, headers: { "content-type": "application/json" },
+          });
+        },
+      },
+    };
+    const coordinator = new NobitexStreamCoordinator(ctx, env);
+    await coordinator.fetch(request("/start", { method: "POST" }));
+    const socket = FakeSocket.instances[0];
+    socket.open();
+    socket.message('{"id":1,"connect":{"client":"mock"}}');
+    socket.message(push("public:market-stats-all", {
+      "aaa-irt": {
+        latest: "120000", volumeSrc: "1000", volumeDst: "120000000",
+        dayChange: "1.2", bestBuy: "119000", bestSell: "121000", isClosed: false,
+      },
+    }, 1));
+    const response = await coordinator.fetch(request("/test-position-watch", { method: "POST" }));
+    const payload = await response.json();
+    assert.equal(response.status, 502);
+    assert.equal(
+      payload.delivery_error,
+      "paper engine returned HTTP 503: market_watch_runtime_unavailable (D1RepositoryError)",
+    );
+    await coordinator.fetch(request("/stop", { method: "POST" }));
+  } finally {
+    if (previous === undefined) delete globalThis.WebSocket;
+    else globalThis.WebSocket = previous;
+  }
+});
+
 test("public Worker authenticates control requests before routing to the Durable Object", async () => {
   const forwarded = [];
   const env = {
@@ -284,7 +335,7 @@ test("public Worker authenticates control requests before routing to the Durable
   const allowed = await streamWorker.fetch(request("/health", { token: "edge-secret" }), env);
   assert.equal(allowed.status, 200);
   assert.deepEqual(forwarded, [{
-    id: "nobitex-public-markets-v3",
+    id: "nobitex-public-markets-v4",
     path: "/health",
     verified: "true",
   }]);
@@ -305,6 +356,16 @@ test("public Worker authenticates control requests before routing to the Durable
   assert.equal(legacyStopV2.status, 200);
   assert.deepEqual(forwarded[2], {
     id: "nobitex-public-markets-v2",
+    path: "/stop",
+    verified: "true",
+  });
+
+  const legacyStopV3 = await streamWorker.fetch(
+    request("/stop-legacy-v3", { method: "POST", token: "edge-secret" }), env,
+  );
+  assert.equal(legacyStopV3.status, 200);
+  assert.deepEqual(forwarded[3], {
+    id: "nobitex-public-markets-v3",
     path: "/stop",
     verified: "true",
   });
