@@ -53,7 +53,7 @@ jobs:
                 --request PUT \
                 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
                 -H "Content-Type: application/json" \
-                --data '{"schedules":[]}' \
+                --data '[]' \
                 "$base/$script/schedules")"
               if [ "$put_status" != "200" ] || ! jq -e '.success == true' "$put_file" >/dev/null; then
                 echo "$script: failed to remove cron triggers (HTTP $put_status)"
