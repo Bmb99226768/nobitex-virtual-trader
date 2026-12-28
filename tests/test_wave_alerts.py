@@ -165,7 +165,7 @@ class WaveAlertTests(unittest.TestCase):
         self.assertFalse(expired["state"]["active"])
         self.assertEqual(expired["state"]["last_stage"], "expired_time")
         self.assertEqual(expired["alert"]["type"], "wave_expired")
-        self.assertIn("۶ ساعت", expired["alert"]["message"])
+        self.assertIn("6 ساعت", expired["alert"]["message"])
 
     def test_expired_wave_does_not_restart_during_rearm_cooldown(self):
         fast = {"early_impulse": True, "windows": {"15m": 2.2},
