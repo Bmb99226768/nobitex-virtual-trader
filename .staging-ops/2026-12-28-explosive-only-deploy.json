@@ -1,0 +1,6 @@
+{
+  "scope": "isolated_staging_worker_and_realtime_sidecar",
+  "purpose": "apply staging D1 migrations and deploy the explosive-only virtual trader runtime",
+  "real_exchange_orders_enabled": false,
+  "date": "2026-12-28"
+}
