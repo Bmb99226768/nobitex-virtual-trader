@@ -239,7 +239,7 @@ def build_state_payload(state, scan_result, timestamp, broker_snapshot=None):
 
 
 def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
-             batch_size=162, request_delay_seconds=0.75, now=None,
+             batch_size=162, request_delay_seconds=0.75, scan_concurrency=4, now=None,
              market_client=None, request_json=_request_json, bale_sender=_send_bale,
              analysis_fn=None, wave_classifier=None, paper_config=None):
     base = str(bridge_url or "").strip().rstrip("/")
@@ -277,6 +277,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         now=timestamp,
         batch_size=batch_size,
         request_delay_seconds=request_delay_seconds,
+        max_concurrency=scan_concurrency,
         scan_all_markets=True,
         **({"analysis_fn": analysis_fn} if analysis_fn is not None else {}),
         **({"wave_classifier": wave_classifier} if wave_classifier is not None else {}),
@@ -443,6 +444,7 @@ def run_once(*, bridge_url, bridge_token, bale_token="", bale_chat_id="",
         "failed_markets": scan["failed_market_count"],
         "market_failures": scan.get("failures", []),
         "scan_request_count": scan.get("request_count"),
+        "scan_concurrency": scan_concurrency,
         "scan_elapsed_seconds": scan_elapsed_seconds,
         "request_metrics": scan.get("request_metrics", {}),
         "slowest_symbols": scan.get("slowest_symbols", []),
@@ -486,6 +488,7 @@ def main():
     try:
         batch = int(os.environ.get("SCAN_BATCH_SIZE", "162"))
         delay = float(os.environ.get("NOBITEX_REQUEST_DELAY_SECONDS", "0.75"))
+        concurrency = int(os.environ.get("SCAN_CONCURRENCY", "4"))
         run_once(
             bridge_url=os.environ.get("CLOUDFLARE_STATE_URL", ""),
             bridge_token=os.environ.get("CLOUDFLARE_STATE_TOKEN", ""),
@@ -493,6 +496,7 @@ def main():
             bale_chat_id=os.environ.get("BALE_CHAT_ID", ""),
             batch_size=batch,
             request_delay_seconds=delay,
+            scan_concurrency=concurrency,
         )
     except (RunnerError, ValueError) as exc:
         print(f"RUNNER_ERROR: {exc}", file=sys.stderr)
