@@ -152,7 +152,7 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         return {"state": state, "alert": {
             "type": "wave_expired",
             "message": (
-                f"پایان مهلت پایش کوتاه‌مدت — ارز: {symbol}\\n"
+                f"پایان مهلت پایش کوتاه‌مدت — ارز: {symbol}\n"
                 f"مدت پایش به {max_watch_seconds // 3600} ساعت رسید؛ "
                 "این موج از فهرست پایش فعال خارج شد. برای ورود، سیگنال تازه لازم است."
             ),
