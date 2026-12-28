@@ -22,7 +22,7 @@ def validate_state_payload(payload):
     version = payload["expected_version"]
     timestamp = payload["timestamp"]
     event_type = payload.get("event_type", "github_actions_cycle")
-    if event_type not in {"github_actions_cycle", "realtime_market_watch"}:
+    if event_type not in {"github_actions_cycle", "realtime_market_watch", "realtime_position_watch"}:
         raise StateBridgeError("unsupported state event type")
     event_metadata = payload.get("event_metadata", {})
     if not isinstance(event_metadata, dict):
