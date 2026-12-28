@@ -208,7 +208,7 @@ class RunnerTests(unittest.TestCase):
                     "volume_trend_ratio_3v3": 1.25,
                     "buy_pressure_proxy": 0.62,
                 }},
-                "explosive_opportunity": {"stage": "watch"},
+                "explosive_opportunity": {"stage": "explosive_entry_candidate", "score": 5, "entry_authorized": True},
                 "swing_opportunity": {"stage": "swing_entry_candidate", "score": 82, "entry_authorized": True},
             }
 
@@ -271,9 +271,9 @@ class RunnerTests(unittest.TestCase):
             analysis_fn=fake_analysis, wave_classifier=wave_classifier,
         )
         self.assertEqual(result["alerts_generated"], 1)
-        self.assertEqual(result["alerts_sent"], 1)
+        self.assertEqual(result["alerts_sent"], 0)
         self.assertEqual(result["alerts_failed"], 0)
-        self.assertEqual(calls, ["آغاز موج"])
+        self.assertEqual(calls, [])
         self.assertTrue(saved_payloads[0]["wave_states"]["AAAIRT"]["active"])
 
     def test_bale_notification_switch_suppresses_alerts_and_trade_messages(self):
