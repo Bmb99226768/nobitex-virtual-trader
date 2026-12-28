@@ -288,7 +288,7 @@ class PaperExecutionTests(unittest.TestCase):
     def test_global_ranking_selects_best_three_not_scan_order(self):
         broker = PaperBroker()
         rows = []
-        for symbol, score in (("AAAIRT", 65), ("BBBIRT", 95), ("CCCIRT", 80), ("DDDIRT", 70)):
+        for symbol, score in (("AAAIRT", 2.5), ("BBBIRT", 5.5), ("CCCIRT", 4.0), ("DDDIRT", 3.0)):
             row = market_row()
             row["symbol"] = symbol
             row["explosive_opportunity"] = {
