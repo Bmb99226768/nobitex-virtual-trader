@@ -1,0 +1,6 @@
+{
+  "scope": "isolated_staging_only",
+  "purpose": "deploy allowlist fix for realtime_position_watch state persistence",
+  "real_exchange_orders_enabled": false,
+  "date": "2026-12-28"
+}
