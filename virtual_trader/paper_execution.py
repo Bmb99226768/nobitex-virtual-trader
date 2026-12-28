@@ -467,11 +467,7 @@ def execute_paper_cycle(
                 and (row.get("analysis") or {}).get("status") == "ok"):
             candidates.append((min(100.0, 40.0 + float(explosive.get("score") or 0) * 10.0),
                                index, row, "explosive", cfg.explosive_max_spread_percent))
-        if (swing.get("stage") == "swing_entry_candidate"
-                and swing.get("entry_authorized") is True
-                and (row.get("analysis") or {}).get("status") == "ok"):
-            candidates.append((float(swing.get("score") or 0),
-                               index, row, "swing", cfg.max_spread_percent))
+        # Swing/multi-day entries are intentionally disabled in explosive-only trial mode.
     candidates.sort(key=lambda item: (-item[0], item[1], item[3]))
     chosen_symbols = set()
     capacity_blocked_symbols = set()
