@@ -363,7 +363,9 @@ export class NobitexStreamCoordinator {
         item.delivery_status = response.status === 409 ? "pending" : "failed";
         const errorCode = String(payload?.error || "unknown").slice(0, 80);
         const errorType = String(payload?.error_type || "").slice(0, 60);
-        item.delivery_error = `paper engine returned HTTP ${response.status}: ${errorCode}${errorType ? ` (${errorType})` : ""}`;
+        const causeType = String(payload?.cause_type || "").slice(0, 60);
+        const detail = String(payload?.detail || "").replace(/\\s+/g, " ").slice(0, 160);
+        item.delivery_error = `paper engine returned HTTP ${response.status}: ${errorCode}${errorType ? ` (${errorType})` : ""}${causeType ? ` caused by ${causeType}` : ""}${detail ? ` — ${detail}` : ""}`;
         await this._persistQueue();
         return false;
       } catch (error) {
@@ -398,8 +400,9 @@ export default {
     const legacyStop = path === "/stop-legacy" && request.method === "POST";
     const legacyStopV2 = path === "/stop-legacy-v2" && request.method === "POST";
     const legacyStopV3 = path === "/stop-legacy-v3" && request.method === "POST";
+    const legacyStopV4 = path === "/stop-legacy-v4" && request.method === "POST";
     // Use a fresh Durable Object identity after rotating STREAM_INTERNAL_TOKEN.
-    // Stop all previous identities before starting v4 so stale queues cannot
+    // Stop all previous identities before starting v5 so stale queues cannot
     // keep retrying old failed deliveries with captured environment bindings.
     const coordinatorName = legacyStop
       ? "nobitex-public-markets"
@@ -407,11 +410,13 @@ export default {
         ? "nobitex-public-markets-v2"
         : legacyStopV3
           ? "nobitex-public-markets-v3"
-          : "nobitex-public-markets-v4";
+          : legacyStopV4
+            ? "nobitex-public-markets-v4"
+            : "nobitex-public-markets-v5";
     const id = env.STREAM_COORDINATOR.idFromName(coordinatorName);
     const headers = new Headers(request.headers);
     headers.set(VERIFIED_CONTROL_HEADER, "true");
-    const internalRequest = legacyStop || legacyStopV2 || legacyStopV3
+    const internalRequest = legacyStop || legacyStopV2 || legacyStopV3 || legacyStopV4
       ? new Request(new URL("/stop", request.url), { method: "POST", headers })
       : new Request(request, { headers });
     return env.STREAM_COORDINATOR.get(id).fetch(internalRequest);
