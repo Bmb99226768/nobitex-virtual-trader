@@ -1,0 +1,76 @@
+name: Stop Legacy Nobitex Worker Schedules
+
+on:
+  push:
+    branches:
+      - "staging/independent-explosive-paper-entry"
+    paths:
+      - ".staging-ops/stop-legacy-nobitex-crons.json"
+
+permissions:
+  contents: read
+
+jobs:
+  stop-legacy-crons:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: c3f697b93ca471b99bf56df7e687fccf
+    steps:
+      - name: Disable only legacy Nobitex Worker Cron triggers
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
+
+          echo "Cloudflare Worker scripts in this account:"
+          scripts="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "$base" | jq -r '.result[]?.id')"
+          printf '%s\n' "$scripts"
+
+          for script in nobitex-virtual-trader nobitex-market-bot; do
+            response_file="/tmp/${script}-schedules.json"
+            status="$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "$base/$script/schedules")"
+            if [ "$status" = "404" ]; then
+              echo "$script: not present; nothing to disable"
+              continue
+            fi
+            if [ "$status" != "200" ]; then
+              echo "$script: schedule lookup failed with HTTP $status"
+              cat "$response_file"
+              exit 1
+            fi
+            count="$(jq '.result.schedules | length' "$response_file")"
+            echo "$script: existing cron trigger count=$count"
+            if [ "$count" -gt 0 ]; then
+              put_file="/tmp/${script}-put.json"
+              put_status="$(curl --silent --show-error --output "$put_file" --write-out "%{http_code}" \
+                --request PUT \
+                -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                -H "Content-Type: application/json" \
+                --data '{"schedules":[]}' \
+                "$base/$script/schedules")"
+              if [ "$put_status" != "200" ] || ! jq -e '.success == true' "$put_file" >/dev/null; then
+                echo "$script: failed to remove cron triggers (HTTP $put_status)"
+                cat "$put_file"
+                exit 1
+              fi
+            fi
+            curl --fail-with-body --silent --show-error \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "$base/$script/schedules" > "$response_file"
+            jq -e '.success == true and (.result.schedules | length) == 0' "$response_file" >/dev/null
+            echo "$script: verified no Cron triggers remain"
+          done
+
+          staging_file="/tmp/staging-schedules.json"
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "$base/nobitex-virtual-trader-staging/schedules" > "$staging_file"
+          jq -e '.success == true and any(.result.schedules[]; .cron == "*/5 * * * *")' "$staging_file" >/dev/null
+          echo "Verified: only the isolated staging trader keeps its */5 Cron trigger among the two legacy targets."
