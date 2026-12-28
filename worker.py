@@ -233,8 +233,20 @@ class Default(WorkerEntrypoint):
             except MarketWatchEventError as exc:
                 return _json_response({"ok": False, "error": str(exc)}, 400)
             except RuntimeError as exc:
-                print(f"Realtime market-watch handler unavailable: {type(exc).__name__}")
-                return _json_response({"ok": False, "error": "market_watch_runtime_unavailable"}, 503)
+                cause = exc.__cause__
+                cause_type = type(cause).__name__ if cause is not None else None
+                detail = " ".join(str(exc).split())[:180]
+                print(
+                    "Realtime market-watch handler unavailable: "
+                    f"error={type(exc).__name__}; cause={cause_type or 'none'}; detail={detail}"
+                )
+                return _json_response({
+                    "ok": False,
+                    "error": "market_watch_runtime_unavailable",
+                    "error_type": type(exc).__name__,
+                    "cause_type": cause_type,
+                    "detail": detail,
+                }, 503)
             except Exception as exc:
                 print(f"Realtime market-watch processing failed: {type(exc).__name__}")
                 return _json_response({"ok": False, "error": "market_watch_processing_failed"}, 502)

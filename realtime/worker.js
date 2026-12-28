@@ -361,7 +361,9 @@ export class NobitexStreamCoordinator {
           continue;
         }
         item.delivery_status = response.status === 409 ? "pending" : "failed";
-        item.delivery_error = `paper engine returned HTTP ${response.status}`;
+        const errorCode = String(payload?.error || "unknown").slice(0, 80);
+        const errorType = String(payload?.error_type || "").slice(0, 60);
+        item.delivery_error = `paper engine returned HTTP ${response.status}: ${errorCode}${errorType ? ` (${errorType})` : ""}`;
         await this._persistQueue();
         return false;
       } catch (error) {
@@ -395,18 +397,21 @@ export default {
     const path = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
     const legacyStop = path === "/stop-legacy" && request.method === "POST";
     const legacyStopV2 = path === "/stop-legacy-v2" && request.method === "POST";
+    const legacyStopV3 = path === "/stop-legacy-v3" && request.method === "POST";
     // Use a fresh Durable Object identity after rotating STREAM_INTERNAL_TOKEN.
-    // Existing DO instances retain their constructor env and can otherwise keep
-    // forwarding with a stale token even after Worker secrets are updated.
+    // Stop all previous identities before starting v4 so stale queues cannot
+    // keep retrying old failed deliveries with captured environment bindings.
     const coordinatorName = legacyStop
       ? "nobitex-public-markets"
       : legacyStopV2
         ? "nobitex-public-markets-v2"
-        : "nobitex-public-markets-v3";
+        : legacyStopV3
+          ? "nobitex-public-markets-v3"
+          : "nobitex-public-markets-v4";
     const id = env.STREAM_COORDINATOR.idFromName(coordinatorName);
     const headers = new Headers(request.headers);
     headers.set(VERIFIED_CONTROL_HEADER, "true");
-    const internalRequest = legacyStop || legacyStopV2
+    const internalRequest = legacyStop || legacyStopV2 || legacyStopV3
       ? new Request(new URL("/stop", request.url), { method: "POST", headers })
       : new Request(request, { headers });
     return env.STREAM_COORDINATOR.get(id).fetch(internalRequest);
