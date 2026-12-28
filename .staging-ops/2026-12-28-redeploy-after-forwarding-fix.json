@@ -1,0 +1,6 @@
+{
+  "scope": "isolated_staging_only",
+  "purpose": "apply migration 0008, deploy bounded realtime forwarding diagnostics, stop stale coordinators v1-v3, and start clean v4 coordinator",
+  "real_exchange_orders_enabled": false,
+  "date": "2026-12-28"
+}
