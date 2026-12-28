@@ -1,8 +1,6 @@
 name: Nobitex Staging Virtual Trader Cycle
 
 on:
-  schedule:
-    - cron: "*/20 * * * *"
   push:
     branches:
       - main
