@@ -18,7 +18,9 @@ def _number(value):
 
 def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
                         start_cooldown_seconds=21600,
-                        update_cooldown_seconds=10800):
+                        update_cooldown_seconds=10800,
+                        max_watch_seconds=21600,
+                        rearm_cooldown_seconds=3600):
     """Return {state, alert}; an alert is informational, never order approval."""
     symbol = str(symbol).upper()
     if not symbol.endswith("IRT"):
@@ -71,7 +73,11 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
     last_score = int(prior.get("last_score") or 0)
     alert = None
 
-    if not prior_active and momentum:
+    expired_recently = (
+        prior.get("last_stage") == "expired_time"
+        and now - int(prior.get("expired_at") or 0) < rearm_cooldown_seconds
+    )
+    if not prior_active and momentum and not expired_recently:
         # A move already extended by a large amount must not be labelled "early".
         late_stage = bool(
             extended_impulse
@@ -129,6 +135,22 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
     if not prior_active:
         return {"state": prior, "alert": None}
 
+    # Intraday wave alerts have a finite lifetime; long-horizon trend analysis
+    # remains a separate strategy and must not keep this short-term watch alive.
+    if start_time and now - int(start_time) >= max_watch_seconds:
+        state = {
+            **prior, "active": False, "last_stage": "expired_time",
+            "expired_at": now, "last_price": price,
+        }
+        return {"state": state, "alert": {
+            "type": "wave_expired",
+            "message": (
+                f"پایان مهلت پایش کوتاه‌مدت — ارز: {symbol}\\n"
+                f"مدت پایش به {max_watch_seconds // 3600} ساعت رسید؛ "
+                "این موج از فهرست پایش فعال خارج شد. برای ورود، سیگنال تازه لازم است."
+            ),
+        }}
+
     # Promote an earlier anomaly WATCH to a separate confirmation event.
     if fast_impulse and not bool(prior.get("fast_impulse_confirmed")):
         state = {
@@ -176,7 +198,7 @@ def classify_wave_alert(symbol, analysis, previous_state=None, *, now,
         state = {**prior, "last_alert_time": now, "last_score": score,
                  "peak_score": peak, "last_stage": f"progress_{reached}",
                  "last_price": price, "notified_return_milestones": sorted(notified)}
-    elif (elapsed >= min(update_cooldown_seconds, 600)
+    elif (elapsed >= update_cooldown_seconds
           and start_return >= 2.0 and price >= _number(prior.get("last_price") or start_price)):
         alert = {
             "type": "wave_periodic_update",
