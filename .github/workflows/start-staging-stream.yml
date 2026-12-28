@@ -80,7 +80,7 @@ jobs:
           # The edge has now accepted the current control token. Stop both
           # previous coordinator identities so no stale DO env can keep
           # forwarding with an old STREAM_INTERNAL_TOKEN.
-          for legacy_path in /stop-legacy /stop-legacy-v2 /stop-legacy-v3; do
+          for legacy_path in /stop-legacy /stop-legacy-v2 /stop-legacy-v3 /stop-legacy-v4; do
             legacy_code="000"
             for attempt in $(seq 1 10); do
               legacy_code="$(curl --silent --show-error --max-time 10 -o /tmp/legacy-stop.json -w '%{http_code}' -X POST "$STREAM_URL$legacy_path" \
