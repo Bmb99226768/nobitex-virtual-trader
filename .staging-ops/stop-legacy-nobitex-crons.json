@@ -1,0 +1,12 @@
+{
+  "action": "disable_legacy_cron_triggers",
+  "workers": [
+    "nobitex-virtual-trader",
+    "nobitex-market-bot"
+  ],
+  "preserve": [
+    "nobitex-virtual-trader-staging"
+  ],
+  "real_exchange_orders_enabled": false,
+  "date": "2026-12-28"
+}
