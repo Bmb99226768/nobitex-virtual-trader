@@ -181,6 +181,31 @@ class WaveAlertTests(unittest.TestCase):
         self.assertIsNone(again["alert"])
         self.assertFalse(again["state"]["active"])
 
+    def test_expired_wave_requires_momentum_to_clear_before_rearming(self):
+        fast = {"early_impulse": True, "windows": {"15m": 2.2},
+                "corroboration": ["حجم"]}
+        first = classify_wave_alert("CFGIRT", analysis(price=100, fast=fast), now=1000)
+        expired = classify_wave_alert(
+            "CFGIRT", analysis(price=112), first["state"], now=1000 + 21600
+        )
+        still_same_wave = classify_wave_alert(
+            "CFGIRT", analysis(price=113, fast=fast), expired["state"],
+            now=1000 + 21600 + 7200
+        )
+        self.assertIsNone(still_same_wave["alert"])
+        self.assertFalse(still_same_wave["state"]["active"])
+        cleared = classify_wave_alert(
+            "CFGIRT", analysis(price=110), still_same_wave["state"],
+            now=1000 + 21600 + 7300
+        )
+        self.assertFalse(cleared["state"]["awaiting_fresh_impulse"])
+        fresh = classify_wave_alert(
+            "CFGIRT", analysis(price=111, fast=fast), cleared["state"],
+            now=1000 + 21600 + 7400
+        )
+        self.assertEqual(fresh["alert"]["type"], "wave_start")
+        self.assertEqual(fresh["state"]["start_time"], 1000 + 21600 + 7400)
+
     def test_only_irt_symbols_are_allowed(self):
         with self.assertRaises(ValueError):
             classify_wave_alert("BTCUSDT", analysis(h1=2.6), now=1000)
