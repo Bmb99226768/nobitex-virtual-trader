@@ -13,20 +13,20 @@ from .fast_momentum import analyze_fast_momentum
 
 @dataclass(frozen=True)
 class ExplosiveConfig:
-    min_5m: float = 0.70
-    min_10m: float = 1.10
-    min_15m: float = 1.50
+    min_5m: float = 0.45
+    min_10m: float = 0.65
+    min_15m: float = 0.90
     min_30m: float = 2.50
     min_60m: float = 4.00
-    min_relative_volume: float = 1.80
-    min_orderbook_imbalance: float = 1.15
-    max_spread_percent: float = 1.20
+    min_relative_volume: float = 1.40
+    min_orderbook_imbalance: float = 1.00
+    max_spread_percent: float = 1.00
     # Scalp engine must not chase a move that has already expanded materially.
     max_60m_extension: float = 5.5
     max_2h_extension: float = 10.0
     max_3h_extension: float = 15.0
     breakout_buffer_percent: float = 0.15
-    min_confirmations: int = 3
+    min_confirmations: int = 2
     strong_5m_impulse_percent: float = 2.0
     strong_10m_impulse_percent: float = 3.0
 
@@ -127,14 +127,15 @@ def assess_explosive_entry(candles_5m, order_book, *, current_price=None,
         "returns": {}, "orderbook_imbalance": None, "spread_percent": None,
         "entry_authorized": False,
     }
-    if len(rows) < 73:
+    if len(rows) < 13:
         return {**base, "stage": "insufficient_data",
-                "reasons": ["برای ارزیابی موج انفجاری تا ۶ ساعت، حداقل ۷۳ کندل پنج‌دقیقه‌ای لازم است"]}
+                "reasons": ["برای ارزیابی شکست یک‌ساعته حداقل ۱۳ کندل پنج‌دقیقه‌ای لازم است"]}
 
-    # Do not bridge gaps: a missing candle invalidates the impulse window.
-    if any(rows[i]["time"] - rows[i - 1]["time"] != 300 for i in range(len(rows) - 72, len(rows))):
+    # The scalp decision needs a continuous 60-minute window, not six hours
+    # of history. Longer windows remain optional context and never block entry.
+    if any(rows[i]["time"] - rows[i - 1]["time"] != 300 for i in range(len(rows) - 12, len(rows))):
         return {**base, "stage": "insufficient_data",
-                "reasons": ["در داده کندلی ۶ ساعت اخیر وقفه وجود دارد"]}
+                "reasons": ["در داده یک‌ساعت اخیر وقفه وجود دارد"]}
     returns = {f"{m}m": _window_return(rows, m // 5) for m in (5, 10, 15, 30, 60, 120, 180, 240, 300, 360)}
     base["returns"] = {k: round(v, 3) if v is not None else None for k, v in returns.items()}
     # A 2%/5m or 3%/10m burst is recorded as strong momentum evidence,
